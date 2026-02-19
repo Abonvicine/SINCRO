@@ -11,6 +11,7 @@ this_path = Path(__file__).resolve().parent
 config = json.load(open(os.path.join(this_path,"config.json")))
 for param, value in config.items():
     print(f" -> {param.ljust(15)}:{value}")
+    
 # Dados de cadastro das usinas Hidrelétricas e Térmicas
 cad_uhe = pd.ExcelFile(os.path.join(this_path, "Dados de Entrada", "cadastro_uhe.xlsx"))
 cad_ute = pd.ExcelFile(os.path.join(this_path, "Dados de Entrada", "cadastro_ute.xlsx"))

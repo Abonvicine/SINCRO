@@ -1,0 +1,19 @@
+1:
+  NOME: PCH
+  HABILITA_CORTE: true
+
+2:
+  NOME: BIO
+  HABILITA_CORTE: true
+
+3:
+  NOME: EOL
+  HABILITA_CORTE: true
+
+4:
+  NOME: UFV
+  HABILITA_CORTE: true
+
+5:
+  NOME: MMGD
+  HABILITA_CORTE: false
