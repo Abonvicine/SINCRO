@@ -7,5 +7,5 @@ def read_data(datafile, print_ute = False) -> dict:
 
     if print_ute:
         for key, value in ute.items():
-            print(f"UTE ({key:>3.0f}) -> {value["NOME"]}")
+            print(f"UTE ({key:>3.0f}) -> {value['NOME']}")
     return ute

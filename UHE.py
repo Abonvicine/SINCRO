@@ -7,5 +7,5 @@ def read_data(datafile, print_uhe = False) -> dict:
 
     if print_uhe:
         for key, value in uhe.items():
-            print(f"UHE ({key:>3.0f}) -> {value["NOME"]}")
+            print(f"UHE ({key:>3.0f}) -> {value['NOME']}")
     return uhe
