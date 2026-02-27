@@ -8,13 +8,13 @@ def parse_yaml(yaml_file):
 
 def disc(path, format = "Excel"):
     if format=="Excel":
-        return pd.read_excel(path, index_col="PER").to_dict("index")
+        return pd.read_excel(path, index_col="PER").to_dict("Records")
     else:
         return None   
 
 def demanda(path, format = "Excel"):
     if format=="Excel":
-        return pd.read_excel(path, index_col="PER").to_dict("index")
+        return pd.read_excel(path, index_col="PER").to_dict("Index")
     else:
         return None
 
@@ -26,20 +26,20 @@ def unsi(path,format = "Excel",sub = {}):
     data = {}
     for s in sub_list:    
         if format=="Excel":
-            data[s] = pd.read_excel(path, index_col="PER").to_dict("index")
+            data[s] = pd.read_excel(path, index_col="PER").to_dict("Records")
         else:
             return None
     return data
 
 def uhe_init(path, format = "Excel"):
     if format=="Excel":
-        return pd.read_excel(path, index_col="COD").to_dict("index")
+        return pd.read_excel(path, index_col="COD").to_dict("Index")
     else:
         return None
 
 def ute_init(path, format = "Excel"):
     if format=="Excel":
-        return pd.read_excel(path, index_col="COD").to_dict("index")
+        return pd.read_excel(path, index_col="COD").to_dict("Index")
     else:
         return None
 
