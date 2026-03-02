@@ -50,7 +50,7 @@ sist = {
     "hidr_res":hidr_res
 }
 
-m = model.create(sist)
+m = model.build(sist)
 
 with open("./model.txt", "w") as f:
     m.pprint(ostream=f)
