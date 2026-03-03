@@ -44,7 +44,8 @@ sist = {
     "ute":ute_cad,
     "ute_init":ute_init,
     "demanda":demanda,
-    "unsi":renovaveis,
+    "unsi":unsi,
+    "renovaveis":renovaveis,
     "vazoes":vazoes,
     "elec_res":elec_res,
     "hidr_res":hidr_res
