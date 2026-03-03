@@ -20,13 +20,13 @@ def demanda(path, format = "Excel"):
 
 def unsi(path,format = "Excel",sub = {}):
     sub_list = []
-    for idx, s in sub.items():
+    for _, s in sub.items():
         if s["TIPO"] == "REAL":
             sub_list.append(s["NOME"])
     data = {}
     for s in sub_list:    
         if format=="Excel":
-            data[s] = pd.read_excel(path, index_col="PER").to_dict("Records")
+            data[s] = pd.read_excel(path).to_dict("Records")
         else:
             return None
     return data

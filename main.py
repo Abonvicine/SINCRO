@@ -1,4 +1,5 @@
 from pathlib import Path
+from pyomo.environ import SolverFactory
 import os
 import json
 import pandas as pd
@@ -13,7 +14,7 @@ this_path = Path(__file__).resolve().parent
 # Estudo
 config = json.load(open(os.path.join(this_path,"config.json")))
 for param, value in config.items():
-    print(f" -> {param.ljust(15)}:{value}")
+    print(f" -> {param.ljust(20)}:{value}")
 
 # informações do Sistema
 sub = read_data.parse_yaml(os.path.join(this_path,"sistema","sub.yaml"))
@@ -50,8 +51,17 @@ sist = {
     "elec_res":elec_res,
     "hidr_res":hidr_res
 }
-
+# Construindo o modelo
 m = model.build(sist)
+if config["SALVAR_MODELO_TXT"]:
+    with open("./Saidas/model.txt", "w") as f:
+        m.pprint(ostream=f)
 
-with open("./model.txt", "w") as f:
-    m.pprint(ostream=f)
+# Configurando o Solver
+opt = SolverFactory(config["SOLVER"])
+opt.options["threads"] = 4
+opt.options["presolve"] = "choose"
+
+# Configurando o Solver
+results = opt.solve(m,tee=True)
+m.write("./Saidas/modelo.lp", io_options={"symbolic_solver_labels": True})

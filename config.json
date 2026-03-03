@@ -3,5 +3,8 @@
     "PER_INI": "01/01/2026 00:00",
     "PER_FIM": "31/01/2026 23:00",
     "SUBMERCADOS":4,
-    "REE":12
+    "REE":12,
+    "SOLVER":"appsi_highs",
+    "PROD_HIDR":"CONSTANTE",
+    "SALVAR_MODELO_TXT": false
 }

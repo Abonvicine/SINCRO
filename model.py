@@ -37,20 +37,18 @@ def create_params(model, sist):
     afl ={(i["COD"],i["PER"].to_pydatetime()):i["VAZ_INCR"] for i in sist["vazoes"]
           if i["COD"] in list(sist["uhe_init"].keys())}
     
-    print(sist["unsi"])
     # Demanda e oferta dos Submercados
     sub_mne = {j["NOME"]:i for i, j in sist["sub"].items()}
-    ren_mne = {j["NOME"]:i for i, j in sist["unsi"].items()}
 
     for date, i in sist["demanda"].items():
         demanda = {(sub_mne[s],date.to_pydatetime()):i[s] for s in list(i.keys())}
     
-    for s, date in sist["renovaveis"].items():
-        for t, values in date.items():
-            ren = {(sub_mne[s], ren_mne[r], t):gen for r, gen in values.items()}
-    
-    for key, value in ren.items():
-        print(key)
+    ren = {}
+    for s, data in sist["renovaveis"].items():
+        for i in data:
+            for k, r in sist['unsi'].items():
+                ren[(sub_mne[s],k,i["PER"].to_pydatetime())] = i[r['NOME']]
+
     # conjunto de usinas por submercado
     uhe_sub = {sub: [i for i, data in sist["uhe"].items() if (data["SUB"] == sub) and i in (list(sist["uhe_init"].keys()))] for sub in list(sist["sub"].keys())}
     ute_sub = {sub: [i for i, data in sist["ute"].items() if (data["SUB"] == sub) and i in (list(sist["ute_init"].keys()))] for sub in list(sist["sub"].keys())}
@@ -92,7 +90,7 @@ def create_params(model, sist):
     model.inflex_term = pyo.Param(model.ute, initialize = inflex ,domain=pyo.NonNegativeReals)
     return model
 
-def create_var(model):
+def create_var(model,sist):
 
     model.v = pyo.Var(model.uhe, model.T, domain = pyo.NonNegativeReals)
     model.q = pyo.Var(model.uhe, model.T, domain = pyo.NonNegativeReals)
@@ -105,14 +103,25 @@ def create_var(model):
         return m.q[i,t] + m.s[i,t]
     model.qd = pyo.Expression(model.uhe,model.T,rule = dfl_rule)
 
-    def hmont_rule(m,i,t):
-        return np.polyval(m.pcv[i],m.v[i,t])
-    model.hmont = pyo.Expression(model.uhe,model.T,rule = hmont_rule)
+    if sist["config"]["PROD_HIDR"] == "NAO LINEAR":
+        def hmont_rule(m,i,t):
+            return np.polyval(m.pcv[i],m.v[i,t])
+        model.hmont = pyo.Expression(model.uhe,model.T,rule = hmont_rule)
 
-    def gh_rule(m,i,t):
-        return m.prod[i]*(m.hmont[i,t] - m.jusmed[i])*m.q[i,t]
-    model.gh = pyo.Expression(model.uhe, model.T, rule = gh_rule)
-    return model
+        def gh_rule(m,i,t):
+            return m.prod[i]*(m.hmont[i,t] - m.jusmed[i])*m.q[i,t]
+        model.gh = pyo.Expression(model.uhe, model.T, rule = gh_rule)
+    else:
+        def hmont_rule(m,i):
+            vi = (m.v_init[i]/100)*(m.volmax[i] - m.volmin[i]) + m.volmin[i]
+            return np.polyval(m.pcv[i],vi)
+        model.hmont = pyo.Expression(model.uhe,rule = hmont_rule)
+
+        def gh_rule(m,i,t):
+            return m.prod[i]*(m.hmont[i] - m.jusmed[i])*m.q[i,t]
+        model.gh = pyo.Expression(model.uhe, model.T, rule = gh_rule)
+
+    return model       
 
 def create_physical_constraints(model):
 
@@ -128,19 +137,22 @@ def create_physical_constraints(model):
         exportation = sum(m.itc[(x,y),t] for x, y in m.flux if x == s)
         importation = sum(m.itc[(x,y),t] for x, y in m.flux if y == s)
         return importation - exportation
-     
     model.itc_net = pyo.Expression(model.sub, model.T, rule = interc_net_rule)
 
-    def gh_sub(m,s,t):
+    def gh_sub_rule(m,s,t):
         return sum(m.gh[i,t] for i in m.uhe_sub[s])
-    model.gh_sub = pyo.Expression(model.sub,model.T,rule = gh_sub)
+    model.gh_sub = pyo.Expression(model.sub,model.T,rule = gh_sub_rule)
 
-    def gt_sub(m,s,t):
+    def gt_sub_rule(m,s,t):
         return sum(m.gt[i,t] for i in m.ute_sub[s])
-    model.gt_sub = pyo.Expression(model.sub,model.T,rule = gt_sub)
+    model.gt_sub = pyo.Expression(model.sub,model.T,rule = gt_sub_rule)
+    
+    def ren_sub_rule(m,s,t):
+        return sum(m.ren[s,r,t] for r in m.unsi)
+    model.ren_tot = pyo.Expression(model.sub,model.T,rule = ren_sub_rule)
 
     def power_bal_rule(m,s,t):
-            return m.gh_sub[s,t] + m.gt_sub[s,t] + m.itc_net[s,t] + m.df[t] == m.demanda[s,t]  
+            return m.gh_sub[s,t] + m.gt_sub[s,t] + m.itc_net[s,t] + m.df[t] == m.demanda[s,t] - m.ren_tot[s,t]
     model.power_bal = pyo.Constraint(model.sub,model.T, rule = power_bal_rule)
 
     return model
@@ -150,9 +162,9 @@ def create_objective(model):
     def thermal_cost_rule(m):
         return sum(m.gt[ter,t]*m.cvu[ter] for ter in m.ute for t in m.T)
     model.ct = pyo.Expression(rule=thermal_cost_rule)
-    def defict_cost_rule(m):
+    def deficit_cost_rule(m):
         return sum(m.df[t]*9000 for t in m.T)
-    model.cdef = pyo.Expression(rule=defict_cost_rule)
+    model.cdef = pyo.Expression(rule=deficit_cost_rule)
     def obj(m):
         return m.ct + m.cdef
     model.obj = pyo.Objective(rule=obj, sense=pyo.minimize)
@@ -164,7 +176,7 @@ def build(sist):
     
     model = create_sets(model,sist)
     model = create_params(model,sist)
-    model = create_var(model)
+    model = create_var(model,sist)
     model = create_physical_constraints(model)        
     model = create_objective(model)
 
