@@ -22,11 +22,14 @@ def create_sets(model,sist):
     model.uhe = pyo.Set(initialize = list(sist["uhe_init"].keys()))
     model.ute = pyo.Set(initialize = list(sist["ute_init"].keys()))
     model.unsi = pyo.Set(initialize = list(sist["unsi"].keys()))
+    model.unsi_cut = pyo.Set(initialize = [i for i, d in sist["unsi"].items() if d["HABILITA_CORTE"]])
     # Intercambios
     model.flux = pyo.Set(initialize = interc)
     # submercados/ree
     model.sub = pyo.Set(initialize = list(sist["sub"].keys())) 
     model.ree = pyo.Set(initialize = list(sist["ree"].keys()))
+    # tamanho dos vetores
+    model.len_vec = pyo.RangeSet(1,5)
 
     return model
 
@@ -40,9 +43,11 @@ def create_params(model, sist):
     # Demanda e oferta dos Submercados
     sub_mne = {j["NOME"]:i for i, j in sist["sub"].items()}
 
+    demanda = {}
     for date, i in sist["demanda"].items():
-        demanda = {(sub_mne[s],date.to_pydatetime()):i[s] for s in list(i.keys())}
-    
+        for s in i.keys():
+            demanda[(sub_mne[s], date.to_pydatetime())] = i[s]
+        
     ren = {}
     for s, data in sist["renovaveis"].items():
         for i in data:
@@ -52,23 +57,30 @@ def create_params(model, sist):
     # conjunto de usinas por submercado
     uhe_sub = {sub: [i for i, data in sist["uhe"].items() if (data["SUB"] == sub) and i in (list(sist["uhe_init"].keys()))] for sub in list(sist["sub"].keys())}
     ute_sub = {sub: [i for i, data in sist["ute"].items() if (data["SUB"] == sub) and i in (list(sist["ute_init"].keys()))] for sub in list(sist["sub"].keys())}
+    #usinas de jusante
+    cascata = {cod:[] for cod in list(sist["uhe"].keys())}
+    for cod, data in sist["uhe"].items():
+        if data["JUSANTE"] != 0 and data["JUSANTE"] in list(sist["uhe_init"].keys()):
+            if cod in list(sist["uhe_init"].keys()):
+                cascata[data["JUSANTE"]].append(cod)
     
     #parametros das UHE
     volmax = {cod:data["VOLMAX"] for cod, data in sist["uhe"].items() if cod in list(sist["uhe_init"].keys())}
     volmin = {cod:data["VOLMIN"] for cod, data in sist["uhe"].items() if cod in list(sist["uhe_init"].keys())}
-    maq = {cod:np.array([data[f"MAQ{i}"] for i in range(1,6)]) for cod, data in sist["uhe"].items() if cod in list(sist["uhe_init"].keys())}
-    qef = {cod:np.array([data[f"QEF{i}"] for i in range(1,6)]) for cod, data in sist["uhe"].items() if cod in list(sist["uhe_init"].keys())}
-    hef = {cod:np.array([data[f"HEF{i}"] for i in range(1,6)]) for cod, data in sist["uhe"].items() if cod in list(sist["uhe_init"].keys())}
-    potef = {cod:np.array([data[f"POTEF{i}"] for i in range(1,6)]) for cod, data in sist["uhe"].items() if cod in list(sist["uhe_init"].keys())}
+    maq = {(cod,i):data[f"MAQ{i}"] for i in range(1,6) for cod, data in sist["uhe"].items() if cod in list(sist["uhe_init"].keys())}
+    qef = {(cod,i):data[f"QEF{i}"] for i in range(1,6) for cod, data in sist["uhe"].items() if cod in list(sist["uhe_init"].keys())}
+    hef = {(cod,i):data[f"HEF{i}"] for i in range(1,6) for cod, data in sist["uhe"].items() if cod in list(sist["uhe_init"].keys())}
+    potef = {(cod,i):data[f"POTEF{i}"] for i in range(1,6) for cod, data in sist["uhe"].items() if cod in list(sist["uhe_init"].keys())}
     pcv = {cod:np.array([data[f"PCV{i}"] for i in range(0,5)]) for cod, data in sist["uhe"].items() if cod in list(sist["uhe_init"].keys())}
     jusmed = {cod:data["CFUGAMED"] for cod, data in sist["uhe"].items() if cod in list(sist["uhe_init"].keys())}      
     prod = {cod:data["PROD_ESP"] for cod, data in sist["uhe"].items() if cod in list(sist["uhe_init"].keys())}   
-    v_init = {cod:data["VUTIL"] for cod, data in sist["uhe_init"].items()}
+    v_util = {cod:(data["VUTIL"]/100)*(sist["uhe"][cod]["VUTIL"]) for cod, data in sist["uhe_init"].items()}
+    uhe_mont = sist["montantes"]
 
     #parametros das UTE
     cvu = {cod:data["CUSTO"] for cod, data in sist["ute_init"].items()}
     disp = {cod:(data["POT"]*data["FCMAX"]) for cod, data in sist["ute"].items() if cod in list(sist["ute_init"].keys())}
-    inflex = {cod:data["INIT"] for cod, data in sist["ute_init"].items()} 
+    inflex = {cod:data["INIT"] for cod, data in sist["ute_init"].items() if cod in list(sist["ute_init"].keys())} 
 
     model.afl = pyo.Param(model.uhe,model.T, initialize = afl, domain=pyo.NonNegativeReals,default=0.0)
     model.demanda = pyo.Param(model.sub,model.T, initialize = demanda ,domain=pyo.NonNegativeReals,default=0.0)
@@ -77,14 +89,15 @@ def create_params(model, sist):
     model.volmin = pyo.Param(model.uhe,initialize = volmin ,domain=pyo.NonNegativeReals)
     model.uhe_sub = pyo.Param(model.sub,initialize = uhe_sub ,domain=pyo.Any)
     model.ute_sub = pyo.Param(model.sub,initialize = ute_sub ,domain=pyo.Any)
-    model.maq = pyo.Param(model.uhe,initialize = maq ,domain=pyo.Any)
-    model.qef = pyo.Param(model.uhe,initialize = qef ,domain=pyo.Any)
-    model.hef = pyo.Param(model.uhe,initialize = hef, domain=pyo.Any)    
-    model.potef = pyo.Param(model.uhe,initialize = potef ,domain=pyo.Any)
+    model.maq = pyo.Param(model.uhe,model.len_vec,initialize = maq ,domain=pyo.Integers)
+    model.qef = pyo.Param(model.uhe,model.len_vec,initialize = qef ,domain=pyo.NonNegativeReals)
+    model.hef = pyo.Param(model.uhe,model.len_vec,initialize = hef, domain=pyo.NonNegativeReals)    
+    model.potef = pyo.Param(model.uhe,model.len_vec,initialize = potef ,domain=pyo.NonNegativeReals)
     model.pcv = pyo.Param(model.uhe,initialize = pcv ,domain=pyo.Any)    
     model.jusmed = pyo.Param(model.uhe,initialize = jusmed ,domain=pyo.Reals)
     model.prod = pyo.Param(model.uhe,initialize = prod, domain = pyo.NonNegativeReals)
-    model.v_init = pyo.Param(model.uhe,initialize = v_init, domain = pyo.NonNegativeReals)
+    model.v_util = pyo.Param(model.uhe,initialize = v_util, domain = pyo.NonNegativeReals)
+    model.uhe_mont = pyo.Param(model.uhe, initialize = uhe_mont, domain=pyo.Any, default=None)
     model.cvu = pyo.Param(model.ute,initialize = cvu ,domain=pyo.NonNegativeReals)
     model.disp_term = pyo.Param(model.ute, initialize = disp ,domain=pyo.NonNegativeReals)
     model.inflex_term = pyo.Param(model.ute, initialize = inflex ,domain=pyo.NonNegativeReals)
@@ -92,45 +105,58 @@ def create_params(model, sist):
 
 def create_var(model,sist):
 
-    model.v = pyo.Var(model.uhe, model.T, domain = pyo.NonNegativeReals)
-    model.q = pyo.Var(model.uhe, model.T, domain = pyo.NonNegativeReals)
-    model.s = pyo.Var(model.uhe, model.T, domain = pyo.NonNegativeReals)
-    model.gt = pyo.Var(model.ute, model.T, domain = pyo.NonNegativeReals)
-    model.itc = pyo.Var(model.flux, model.T, domain = pyo.NonNegativeReals)
-    model.df = pyo.Var(model.T, domain = pyo.NonNegativeReals)
+    model.v = pyo.Var(model.uhe, model.T, domain = pyo.NonNegativeReals, bounds = (0,99999))
+    model.q_maq = pyo.Var(model.uhe,model.len_vec, model.T, domain = pyo.NonNegativeReals,bounds = (0,99999))
+    model.s = pyo.Var(model.uhe, model.T, domain = pyo.NonNegativeReals,bounds = (0,99999))
+    model.gt = pyo.Var(model.ute, model.T, domain = pyo.NonNegativeReals,bounds = (0,99999))
+    model.itc = pyo.Var(model.flux, model.T, domain = pyo.NonNegativeReals,bounds = (0,99999))
+    model.df = pyo.Var(model.T, domain = pyo.NonNegativeReals,bounds = (0,99999))
+    model.curtail = pyo.Var(model.sub, model.unsi_cut, model.T, domain = pyo.NonNegativeReals,bounds = (0,99999))
+    
+    def u_rule(m,uhe,t):
+        return sum(m.q_maq[uhe,i,t]*m.maq[uhe,i] for i in m.len_vec)
+    model.u = pyo.Expression(model.uhe,model.T, rule = u_rule)
 
     def dfl_rule(m,i,t):
-        return m.q[i,t] + m.s[i,t]
+        return m.u[i,t] + m.s[i,t]
     model.qd = pyo.Expression(model.uhe,model.T,rule = dfl_rule)
 
-    if sist["config"]["PROD_HIDR"] == "NAO LINEAR":
+    if sist["config"]["PROD_HIDR"] == "LINEARIZADA":
+        # DEFINIR ELEMENTOS LINEARES POR PARTES
         def hmont_rule(m,i,t):
-            return np.polyval(m.pcv[i],m.v[i,t])
+            return sum(m.pcv[i][x]*(m.v[i,t]**x) for x in range(0,5))
         model.hmont = pyo.Expression(model.uhe,model.T,rule = hmont_rule)
 
         def gh_rule(m,i,t):
-            return m.prod[i]*(m.hmont[i,t] - m.jusmed[i])*m.q[i,t]
+            return m.prod[i]*(m.hmont[i,t] - m.jusmed[i])*m.u[i,t]
         model.gh = pyo.Expression(model.uhe, model.T, rule = gh_rule)
     else:
-        def hmont_rule(m,i):
-            vi = (m.v_init[i]/100)*(m.volmax[i] - m.volmin[i]) + m.volmin[i]
-            return np.polyval(m.pcv[i],vi)
-        model.hmont = pyo.Expression(model.uhe,rule = hmont_rule)
+        def prod_const_rule(m,i):
+            vi = m.v_util[i] + m.volmin[i]
+            return m.prod[i]*(sum(m.pcv[i][x]*(vi**x) for x in range(0,5)) - m.jusmed[i])
+        model.prod_const = pyo.Expression(model.uhe,rule = prod_const_rule)
 
         def gh_rule(m,i,t):
-            return m.prod[i]*(m.hmont[i] - m.jusmed[i])*m.q[i,t]
+            return m.prod_const[i]*m.u[i,t]
         model.gh = pyo.Expression(model.uhe, model.T, rule = gh_rule)
 
     return model       
 
 def create_physical_constraints(model):
 
+    def qmont_rule(m,uhe,t):
+        if m.uhe_mont[uhe] == None:
+            return 0.00
+        else:
+            return sum(m.qd[uhe_mont,t] for uhe_mont in m.uhe_mont[uhe])
+    model.qmont = pyo.Expression(model.uhe,model.T, rule = qmont_rule)
+    
     def hydro_bal_rule(m,i,t):
         if t == m.T.first():
-            vi = (m.v_init[i]/100)*(m.volmax[i] - m.volmin[i]) + m.volmin[i]
-            return m.v[i,t] == vi - 0.0036*(m.qd[i,t] - m.afl[i,t])
+            vi = m.v_util[i] + m.volmin[i]
+            return m.v[i,t] == vi + 0.0036*(m.afl[i,t] + m.qmont[i,t] - m.qd[i,t])
         else:
-            return m.v[i,t] == m.v[i,t-timedelta(hours=1)] - 0.0036*(m.qd[i,t] - m.afl[i,t])
+            return m.v[i,t] == m.v[i,t-timedelta(hours=1)] + 0.0036*(m.afl[i,t] + m.qmont[i,t] - m.qd[i,t])
     model.hydro_bal = pyo.Constraint(model.uhe, model.T, rule=hydro_bal_rule)
 
     def interc_net_rule(m,s,t):
@@ -150,12 +176,35 @@ def create_physical_constraints(model):
     def ren_sub_rule(m,s,t):
         return sum(m.ren[s,r,t] for r in m.unsi)
     model.ren_tot = pyo.Expression(model.sub,model.T,rule = ren_sub_rule)
+    
+    def cut_sub_rule(m,s,t):
+        return sum(m.curtail[s,r,t] for r in m.unsi_cut)
+    model.cut_tot = pyo.Expression(model.sub,model.T,rule = cut_sub_rule)
 
     def power_bal_rule(m,s,t):
-            return m.gh_sub[s,t] + m.gt_sub[s,t] + m.itc_net[s,t] + m.df[t] == m.demanda[s,t] - m.ren_tot[s,t]
+            return m.gh_sub[s,t] + m.gt_sub[s,t] + m.itc_net[s,t] + m.df[t] == m.demanda[s,t] - (m.ren_tot[s,t] - m.cut_tot[s,t])
     model.power_bal = pyo.Constraint(model.sub,model.T, rule = power_bal_rule)
 
     return model
+
+def create_operative_constraints(model):
+    
+    def vol_limits_rule(m, uhe, t):
+        return pyo.inequality(m.volmin[uhe], m.v[uhe, t], m.volmax[uhe])
+    model.vol_limits = pyo.Constraint(model.uhe, model.T, rule=vol_limits_rule)
+    
+    # Limites de turbinamento (baseado nas curvas QEF)
+    def q_limits_rule(m, uhe, i, t):
+        # Qmin é o primeiro ponto da curva, Qmax é o último
+        return pyo.inequality(0.0 , m.q_maq[uhe,i,t] , m.qef[uhe,i])
+    model.q_limits = pyo.Constraint(model.uhe,model.len_vec, model.T, rule=q_limits_rule)
+    
+    # Limites de geração térmica
+    def gt_limits_rule(m, ute, t):
+        return pyo.inequality(m.inflex_term[ute], m.gt[ute, t], m.disp_term[ute])
+    model.gt_limits = pyo.Constraint(model.ute, model.T, rule=gt_limits_rule)
+    
+    return model    
 
 def create_objective(model):
     
@@ -177,7 +226,8 @@ def build(sist):
     model = create_sets(model,sist)
     model = create_params(model,sist)
     model = create_var(model,sist)
-    model = create_physical_constraints(model)        
+    model = create_physical_constraints(model)
+    model = create_operative_constraints(model)        
     model = create_objective(model)
 
     return model
