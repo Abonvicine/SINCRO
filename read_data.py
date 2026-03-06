@@ -1,5 +1,6 @@
 import yaml
 import pandas as pd
+import pyomo.environ as pyo
 
 def parse_yaml(yaml_file):
     with open(yaml_file, "r") as f:
@@ -47,4 +48,113 @@ def vazoes(path, format = "Excel"):
     if format == "Excel":
         return pd.read_excel(path).to_dict("Records")
     else:
-        return None           
+        return None  
+
+def report(m, outpath = "./Saidas"):
+    
+    # Relatorio de hidros
+    hidro_rows = []
+
+    for i in m.uhe:
+        for t in m.T:
+            hidro_rows.append({
+                "uhe": i,
+                "hora": t,
+                "volume": pyo.value(m.v[i,t]),
+                "turb": pyo.value(m.u[i,t]),
+                "vert": pyo.value(m.s[i,t]),
+                "geracao": pyo.value(m.gh[i,t])
+            })
+    df_hidro = pd.DataFrame(hidro_rows)
+    df_hidro.to_excel(f"{outpath}/hidro.xlsx", index=False)
+
+    # Relatorio de termicas
+    term_rows = []
+
+    for i in m.ute:
+        for t in m.T:
+            term_rows.append({
+                "ute": i,
+                "hora": t,
+                "cvu": pyo.value(m.cvu[i]),
+                "inflexibilidade": pyo.value(m.inflex_term[i]),
+                "geracao": pyo.value(m.gt[i,t]),
+                "disponibilidade": pyo.value(m.disp_term[i])
+            })
+
+    df_term = pd.DataFrame(term_rows)
+    df_term.to_excel(f"{outpath}/termicas.xlsx", index=False)
+    
+    # Relatorio de termicas
+    itc_rows = []
+
+    for f in m.flux:
+        for t in m.T:
+            itc_rows.append({
+                "fluxo": f,
+                "hora": t,
+                "valor": pyo.value(m.itc[f,t])
+            })
+
+    df_itc = pd.DataFrame(itc_rows)
+    df_itc.to_excel(f"{outpath}/intercambio.xlsx", index=False)
+    
+    # Relatorio de cmo    
+    cmo_rows = []
+
+    for s in m.sub:
+        for t in m.T:
+            cmo_rows.append({
+                "submercado": s,
+                "hora": t,
+                "cmo": m.dual[m.power_bal[s,t]]
+            })
+
+    df_cmo = pd.DataFrame(cmo_rows)
+    df_cmo.to_excel(f"{outpath}/cmo.xlsx", index=False)
+
+    # Relatorio de balanço
+    rows = []
+
+    for s in m.sub:
+        for t in m.T:
+
+            gh = pyo.value(m.gh_sub[s,t])
+            gt = pyo.value(m.gt_sub[s,t])
+            interc = pyo.value(m.itc_net[s,t])
+            deficit = pyo.value(m.df[t])
+            ren = pyo.value(m.ren_tot[s,t])
+            curtail = pyo.value(m.cut_tot[s,t])
+            demanda = pyo.value(m.demanda[s,t])
+
+            demanda_liq = demanda - (ren - curtail)
+
+            lhs = gh + gt + interc + deficit
+            rhs = demanda_liq
+            gap = lhs - rhs
+
+            cmo = m.dual[m.power_bal[s,t]] if hasattr(m, "dual") else None
+
+            rows.append({
+                "submercado": s,
+                "hora": t,
+                "gh": gh,
+                "gt": gt,
+                "ren": ren,
+                "curtail": curtail,
+                "interc_net": interc,
+                "deficit": deficit,
+                "demanda": demanda,
+                "demanda_liq": demanda_liq,
+                "lhs": lhs,
+                "rhs": rhs,
+                "gap": gap,
+                "cmo": cmo
+            })
+
+    df = pd.DataFrame(rows)
+
+    df.to_excel(f"{outpath}/balanco_submercado.xlsx", index=False)   
+    print("✔ Relatórios salvos em:", outpath)
+    print("")
+    return None         

@@ -79,7 +79,7 @@ def create_params(model, sist):
 
     #parametros das UTE
     cvu = {cod:data["CUSTO"] for cod, data in sist["ute_init"].items()}
-    disp = {cod:(data["POT"]*data["FCMAX"]) for cod, data in sist["ute"].items() if cod in list(sist["ute_init"].keys())}
+    disp = {cod:(data["POT"]*data["FCMAX"]/100) for cod, data in sist["ute"].items() if cod in list(sist["ute_init"].keys())}
     inflex = {cod:data["INIT"] for cod, data in sist["ute_init"].items() if cod in list(sist["ute_init"].keys())} 
 
     model.afl = pyo.Param(model.uhe,model.T, initialize = afl, domain=pyo.NonNegativeReals,default=0.0)
@@ -209,13 +209,20 @@ def create_operative_constraints(model):
 def create_objective(model):
     
     def thermal_cost_rule(m):
-        return sum(m.gt[ter,t]*m.cvu[ter] for ter in m.ute for t in m.T)
+        return sum((m.gt[ter,t] - m.inflex_term[ter])*m.cvu[ter] for ter in m.ute for t in m.T)
     model.ct = pyo.Expression(rule=thermal_cost_rule)
     def deficit_cost_rule(m):
         return sum(m.df[t]*9000 for t in m.T)
     model.cdef = pyo.Expression(rule=deficit_cost_rule)
+    def pen_curtail_rule(m):
+        return sum(m.cut_tot[s,t] for s in m.sub for t in m.T)*10
+    model.pen_cut = pyo.Expression(rule=pen_curtail_rule)
+    def pen_vert_rule(m):
+        return sum(m.s[uhe,t] for uhe in m.uhe for t in m.T)*0.001
+    model.pen_vert = pyo.Expression(rule=pen_vert_rule)
+
     def obj(m):
-        return m.ct + m.cdef
+        return m.ct + m.cdef + m.pen_cut + m.pen_vert
     model.obj = pyo.Objective(rule=obj, sense=pyo.minimize)
 
     return model

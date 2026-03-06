@@ -67,8 +67,6 @@ def draw_upstreams(uhe_dict, usinas_simuladas, filepath):
                 f.write(f"{i}:\n")
                 f.write(" > ".join(caminho) + "\n\n")
 
-    print(f"Arquivo salvo em: {filepath} com {len(caminhos)} cascatas.")
-
 def upstream(uhe_dict, usinas_simuladas):
     """
     Gera um dicionário de usinas de montante a partir do mapa de jusante,
@@ -135,4 +133,4 @@ def write_upstream_txt(montante_dict, filepath):
         f.write("Chave (usina) -> Lista de afluentes simulados\n\n")
         for u in sorted(montante_dict.keys()):
             f.write(f"{u}: {montante_dict[u]}\n")
-    print(f"Arquivo de montante salvo em: {filepath}")
+    print(f"Arquivo de configuração hidraulica salvo em: {filepath}")

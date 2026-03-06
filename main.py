@@ -1,5 +1,5 @@
 from pathlib import Path
-from pyomo.environ import SolverFactory
+from pyomo.environ import Suffix, SolverFactory
 from datetime import timedelta
 import time
 import os
@@ -26,7 +26,7 @@ time_start_exec = time.perf_counter()
 config = json.load(open(os.path.join(this_path,"config.json")))
 for param, value in config.items():
     print(f" -> {param.ljust(20)}:{value}")
-
+print("")
 # informações do Sistema
 sub = read_data.parse_yaml(os.path.join(this_path,"sistema","sub.yaml"))
 ree = read_data.parse_yaml(os.path.join(this_path,"sistema","ree.yaml"))
@@ -88,6 +88,8 @@ opt.options["presolve"] = "choose"
 opt.options["log_file"] = "./Saidas/highs.log"
 # Resolvendo otimização
 
+
+m.dual = Suffix(direction= Suffix.IMPORT)
 results = opt.solve(m,tee=False)
 time_end_exec = time.perf_counter()
 elapsed =  time_end_exec - time_start_exec
@@ -99,16 +101,20 @@ print(f"Status da solução: {status} ({termination})")
 if str(termination).lower() in ["optimal", "optimal_termination", "feasible", "feasible_termination"]:
     obj_value = m.obj()
     print(f"Valor da função objetivo: {obj_value:.2f} R$")
+    print("")
 else:
     print("Modelo não retornou solução viável — objetivo não será exibido.")
+    print("")
 
-total_execution_time = int(time_end_exec - time_start_exec)
-
+print("Processando relatórios de saida.")
 print("")
+
+m.write("./Saidas/modelo.lp", io_options={"symbolic_solver_labels": True})
+read_data.report(m)
+total_execution_time = int(time_end_exec - time_start_exec)
 print(f"Tempo de execução {str(timedelta(seconds=total_execution_time))}")
 print("")
 print(" Concluido!")
 print("")
 print("--------------------------------------------------------------")    
-# 
-m.write("./Saidas/modelo.lp", io_options={"symbolic_solver_labels": True})
+    
