@@ -206,6 +206,31 @@ def create_operative_constraints(model):
     
     return model    
 
+def add_constraint(model,name,rule):
+    return model.add_component(name, pyo.Constraint(rule=rule))
+
+def create_hydro_constraints(model, constraints):
+    def elem(model, rest_type, uhe, t):
+        if rest_type == "QDFL":
+            return model.qd[uhe, t]
+        elif rest_type == "QTUR":
+            return model.u[uhe,t]
+        elif rest_type == "QVERT":
+            return model.s[uhe,t]
+        elif rest_type == "GER":
+            return model.gh[uhe,t]
+        elif rest_type == "VARM":
+            return model.v[uhe,t]
+    
+    for cod, res in constraints.items():
+        print(cod, res)
+    
+    return model
+
+
+def create_electrical_constraints(model, constraints):
+    return model
+
 def create_objective(model):
     
     def thermal_cost_rule(m):
@@ -230,6 +255,7 @@ def create_objective(model):
 def build(sist):
     model = pyo.ConcreteModel()
     
+    # Construindo elementos basicos no modelo
     model = create_sets(model,sist)
     model = create_params(model,sist)
     model = create_var(model,sist)
@@ -237,4 +263,6 @@ def build(sist):
     model = create_operative_constraints(model)        
     model = create_objective(model)
 
+    # Adicionando restricoes hidraulicas
+    model = create_hydro_constraints(model,sist["hidr_res"])
     return model
