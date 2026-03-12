@@ -12,14 +12,16 @@ import model
 import view
 
 this_path = Path(__file__).resolve().parent
+
 print("")
 print("--------------------------------------------------------------")    
 print("SIRIUS - Modelo de Despacho Horario de usinas individualizadas")
-print("versao BETA 0.0.1 - Windows")
+print("versao 0.1.1 - Windows")
 print("--------------------------------------------------------------")
 print("")
 print(" Configurações ")
 print("")
+
 # Configurações ------------------------------------------------
 # Estudo
 time_start_exec = time.perf_counter() 
@@ -68,6 +70,7 @@ sist = {
     "hidr_res":hidr_res,
     "montantes":montantes
 }
+
 # Construindo o modelo --------------------------
 print("")
 print(" Construindo modelo. ")

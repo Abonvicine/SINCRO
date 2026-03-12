@@ -6,5 +6,6 @@
     "REE":12,
     "SOLVER":"appsi_highs",
     "PROD_HIDR":"CONSTANTE",
-    "SALVAR_MODELO_TXT": false
+    "SALVAR_MODELO_TXT": false,
+    "HABILITA_RES_HIDRO": true
 }

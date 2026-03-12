@@ -1,6 +1,7 @@
 import numpy as np
 import pyomo.environ as pyo
 from datetime import datetime, timedelta
+import re
 
 def create_sets(model,sist):
 
@@ -210,23 +211,44 @@ def add_constraint(model,name,rule):
     return model.add_component(name, pyo.Constraint(rule=rule))
 
 def create_hydro_constraints(model, constraints):
-    def elem(model, rest_type, uhe, t):
-        if rest_type == "QDFL":
-            return model.qd[uhe, t]
-        elif rest_type == "QTUR":
-            return model.u[uhe,t]
-        elif rest_type == "QVERT":
-            return model.s[uhe,t]
-        elif rest_type == "GER":
-            return model.gh[uhe,t]
-        elif rest_type == "VARM":
-            return model.v[uhe,t]
+    pattern = re.compile(r'([A-Z_]+)\((\d+)\)')
     
-    for cod, res in constraints.items():
-        print(cod, res)
+    def parse_expr(expr_str,model,t):
+        VAR_MAP = {
+            "VARM": "varm",
+            "QTUR": "qtur",
+            "QVER": "qver",
+            "QDEF": "qdef",
+            "GHID": "ghid",
+        }
+
+        def repl(match):
+            var = match.group(1)
+            idx = int(match.group(2))
+            if var not in VAR_MAP:
+                raise ValueError(f"Variavel desconhecida: {var}")
+            pyomo_var = getattr(model, VAR_MAP[var])
+            return f"model.{VAR_MAP[var]}[{idx},t]"
+        
+        expr = pattern.sub(repl, expr_str)
+        return eval(expr)
+
+    model.rh = pyo.ConstraintList()
+    
+    for cod, r in constraints.items():
+
+        cname = f"RH_{cod}"
+        model.add_component(cname, pyo.ConstraintList())
+        rh = getattr(model, cname)
+        expr_str = r["EXPR"]
+
+        for lim in r["LIM"]:
+            for t in model.T:
+                if lim["DATA_I"] <= model.data[t] <= lim["DATA_F"]:
+                    expr = parse_expr(expr_str, model, t)
+                    rh.add((lim["LINF"], expr, lim["LSUP"]))
     
     return model
-
 
 def create_electrical_constraints(model, constraints):
     return model
@@ -264,5 +286,11 @@ def build(sist):
     model = create_objective(model)
 
     # Adicionando restricoes hidraulicas
-    model = create_hydro_constraints(model,sist["hidr_res"])
+    if sist["config"]["HABILITA_RES_HIDRO"]:
+        print("")
+        print("Adicionando Restrições Hidráulicas")
+        print("")
+        
+        model = create_hydro_constraints(model,sist["hidr_res"])
+        
     return model
