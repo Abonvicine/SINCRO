@@ -1,15 +1,16 @@
-from pathlib import Path
-from pyomo.environ import Suffix, SolverFactory
-from datetime import timedelta
 import time
 import os
 import json
 import pandas as pd
-import UHE
-import UTE
 import read_data
 import model
 import view
+import logging
+from datetime import timedelta
+from pathlib import Path
+from pyomo.environ import Suffix, SolverFactory
+from pyomo.opt import TerminationCondition
+from pyomo.util.infeasible import log_infeasible_constraints
 
 this_path = Path(__file__).resolve().parent
 
@@ -38,8 +39,8 @@ elec_res = read_data.parse_yaml(os.path.join(this_path,"sistema","restricoes_ele
 hidr_res = read_data.parse_yaml(os.path.join(this_path,"sistema","restricoes_hidraulicas.yaml"))
 
 # Dados de cadastro das usinas Hidrelétricas e Térmicas
-uhe_cad = UHE.read_data(pd.ExcelFile(os.path.join(this_path, "Dados de Entrada", "cadastro_uhe.xlsx")), print_uhe = False)
-ute_cad = UTE.read_data(pd.ExcelFile(os.path.join(this_path, "Dados de Entrada", "cadastro_ute.xlsx")), print_ute = False)
+uhe_cad = read_data.uhe_data(pd.ExcelFile(os.path.join(this_path, "Dados de Entrada", "cadastro_uhe.xlsx")), print_uhe = False)
+ute_cad = read_data.ute_data(pd.ExcelFile(os.path.join(this_path, "Dados de Entrada", "cadastro_ute.xlsx")), print_ute = False)
 
 # Dados de entrada ------------------------------------------------
 uhe_init = read_data.uhe_init(os.path.join(this_path, "Dados de Entrada", "hidro_init.xlsx"))
@@ -86,14 +87,14 @@ print("")
 print(" Resolvendo PL. ")
 print("")
 opt = SolverFactory(config["SOLVER"])
-opt.options["threads"] = 4
+opt.options["threads"] = 8
 opt.options["presolve"] = "choose"
 opt.options["log_file"] = "./Saidas/highs.log"
 # Resolvendo otimização
 
 
 m.dual = Suffix(direction= Suffix.IMPORT)
-results = opt.solve(m,tee=False)
+results = opt.solve(m,tee=False,load_solutions=False)
 time_end_exec = time.perf_counter()
 elapsed =  time_end_exec - time_start_exec
 
@@ -101,19 +102,33 @@ status = results.solver.status
 termination = results.solver.termination_condition
 print(f"Status da solução: {status} ({termination})")
 
-if str(termination).lower() in ["optimal", "optimal_termination", "feasible", "feasible_termination"]:
+if termination == TerminationCondition.optimal:
+    m.solutions.load_from(results)
     obj_value = m.obj()
     print(f"Valor da função objetivo: {obj_value:.2f} R$")
     print("")
-else:
-    print("Modelo não retornou solução viável — objetivo não será exibido.")
+    print("Processando relatórios de saida.")
     print("")
+    read_data.report(m)
+else:
+    print("Modelo não retornou solução viável.")
+    print("Salvando arquivo de inviabilidades: inviab.log")
+    # cria logger
+    logger = logging.getLogger("infeasible_logger")
+    logger.setLevel(logging.INFO)
 
-print("Processando relatórios de saida.")
-print("")
+    # handler para arquivo
+    file_handler = logging.FileHandler("./Saidas/inviab.log", mode="w")
+    file_handler.setLevel(logging.INFO)
 
+    formatter = logging.Formatter("%(message)s")
+    file_handler.setFormatter(formatter)
+
+    logger.addHandler(file_handler)
+
+# escreve inviabilidades
+log_infeasible_constraints(m, logger=logger)
 m.write("./Saidas/modelo.lp", io_options={"symbolic_solver_labels": True})
-read_data.report(m)
 total_execution_time = int(time_end_exec - time_start_exec)
 print(f"Tempo de execução {str(timedelta(seconds=total_execution_time))}")
 print("")

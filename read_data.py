@@ -19,6 +19,24 @@ def demanda(path, format = "Excel"):
     else:
         return None
 
+def uhe_data(datafile, print_uhe = False) -> dict:
+    cad_uhe = pd.read_excel(datafile, index_col = 0)
+    uhe = cad_uhe.to_dict("index")
+
+    if print_uhe:
+        for key, value in uhe.items():
+            print(f"UHE ({key:>3.0f}) -> {value['NOME']}")
+    return uhe
+
+def ute_data(datafile, print_ute = False) -> dict:
+    cad_ute = pd.read_excel(datafile, index_col = 0)
+    ute = cad_ute.to_dict("index")
+
+    if print_ute:
+        for key, value in ute.items():
+            print(f"UTE ({key:>3.0f}) -> {value['NOME']}")
+    return ute
+
 def unsi(path,format = "Excel",sub = {}):
     sub_list = []
     for _, s in sub.items():

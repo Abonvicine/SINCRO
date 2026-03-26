@@ -214,12 +214,13 @@ def create_hydro_constraints(model, constraints):
     pattern = re.compile(r'([A-Z_]+)\((\d+)\)')
     
     def parse_expr(expr_str,model,t):
+
         VAR_MAP = {
-            "VARM": "varm",
-            "QTUR": "qtur",
-            "QVER": "qver",
-            "QDEF": "qdef",
-            "GHID": "ghid",
+            "VARM": "v",
+            "QTUR": "u",
+            "QVER": "s",
+            "QDEF": "qd",
+            "GHID": "gh",
         }
 
         def repl(match):
@@ -244,10 +245,18 @@ def create_hydro_constraints(model, constraints):
 
         for lim in r["LIM"]:
             for t in model.T:
-                if lim["DATA_I"] <= model.data[t] <= lim["DATA_F"]:
-                    expr = parse_expr(expr_str, model, t)
-                    rh.add((lim["LINF"], expr, lim["LSUP"]))
-    
+                try:
+                    if lim["DATA_I"] <= t <= lim["DATA_F"]:
+                        expr = parse_expr(expr_str, model, t)
+                        rh.add((lim["LINF"], expr, lim["LSUP"]))
+
+                except TypeError as e:
+                    print("Erro na restrição:", cod)
+                    print("DATA_I:", lim["DATA_I"], type(lim["DATA_I"]))
+                    print("DATA_F:", lim["DATA_F"], type(lim["DATA_F"]))
+                    print("t:", t, type(t))
+                    raise e
+
     return model
 
 def create_electrical_constraints(model, constraints):
@@ -287,10 +296,6 @@ def build(sist):
 
     # Adicionando restricoes hidraulicas
     if sist["config"]["HABILITA_RES_HIDRO"]:
-        print("")
-        print("Adicionando Restrições Hidráulicas")
-        print("")
-        
         model = create_hydro_constraints(model,sist["hidr_res"])
         
     return model
