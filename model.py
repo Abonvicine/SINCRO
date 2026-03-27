@@ -210,7 +210,7 @@ def create_operative_constraints(model):
 def add_constraint(model,name,rule):
     return model.add_component(name, pyo.Constraint(rule=rule))
 
-def create_hydro_constraints(model, constraints):
+def create_hydro_constraints(model, constraints, add_slack=False):
     pattern = re.compile(r'([A-Z_]+)\((\d+)\)')
     
     def parse_expr(expr_str,model,t):
@@ -248,7 +248,12 @@ def create_hydro_constraints(model, constraints):
                 try:
                     if lim["DATA_I"] <= t <= lim["DATA_F"]:
                         expr = parse_expr(expr_str, model, t)
-                        rh.add((lim["LINF"], expr, lim["LSUP"]))
+                        if add_slack:
+                            key = (cod, t, lim["DATA_I"], lim["DATA_F"])
+                            model.slack_index.add(key)
+                            rh.add((lim["LINF"], expr + model.slack_pos[key] - model.slack_neg[key], lim["LSUP"]))
+                        else:
+                            rh.add((lim["LINF"], expr, lim["LSUP"]))
 
                 except TypeError as e:
                     print("Erro na restrição:", cod)
@@ -256,13 +261,18 @@ def create_hydro_constraints(model, constraints):
                     print("DATA_F:", lim["DATA_F"], type(lim["DATA_F"]))
                     print("t:", t, type(t))
                     raise e
-
     return model
 
 def create_electrical_constraints(model, constraints):
     return model
 
-def create_objective(model):
+def create_slacks(model):
+    model.slack_index = pyo.Set(dimen=4)
+    model.slack_pos = pyo.Var(model.slack_index, within=pyo.NonNegativeReals)
+    model.slack_neg = pyo.Var(model.slack_index, within=pyo.NonNegativeReals)
+    return model
+
+def create_objective(model,add_slack):
     
     def thermal_cost_rule(m):
         return sum((m.gt[ter,t] - m.inflex_term[ter])*m.cvu[ter] for ter in m.ute for t in m.T)
@@ -276,14 +286,19 @@ def create_objective(model):
     def pen_vert_rule(m):
         return sum(m.s[uhe,t] for uhe in m.uhe for t in m.T)*0.001
     model.pen_vert = pyo.Expression(rule=pen_vert_rule)
-
+    def pen_slack_rule(m):
+        if not hasattr(m,"slack_index"):
+            return 0.000
+        else:
+            return sum((m.slack_pos[k]+m.slack_neg[k])*9000 for k in m.slack_index)
+    model.pen_slack = pyo.Expression(rule=pen_slack_rule)
     def obj(m):
-        return m.ct + m.cdef + m.pen_cut + m.pen_vert
+        return m.ct + m.cdef + m.pen_cut + m.pen_vert + m.pen_slack
     model.obj = pyo.Objective(rule=obj, sense=pyo.minimize)
 
     return model
 
-def build(sist):
+def build(sist, add_slack=False):
     model = pyo.ConcreteModel()
     
     # Construindo elementos basicos no modelo
@@ -292,10 +307,14 @@ def build(sist):
     model = create_var(model,sist)
     model = create_physical_constraints(model)
     model = create_operative_constraints(model)        
-    model = create_objective(model)
+
+    if add_slack:
+        model = create_slacks(model)
 
     # Adicionando restricoes hidraulicas
     if sist["config"]["HABILITA_RES_HIDRO"]:
-        model = create_hydro_constraints(model,sist["hidr_res"])
-        
+        model = create_hydro_constraints(model,sist["hidr_res"],add_slack)
+
+    model = create_objective(model,add_slack) 
+
     return model

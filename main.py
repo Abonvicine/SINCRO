@@ -8,9 +8,9 @@ import view
 import logging
 from datetime import timedelta
 from pathlib import Path
+from pyomo.environ import value as pyo_var
 from pyomo.environ import Suffix, SolverFactory
 from pyomo.opt import TerminationCondition
-from pyomo.util.infeasible import log_infeasible_constraints
 
 this_path = Path(__file__).resolve().parent
 
@@ -90,17 +90,15 @@ opt = SolverFactory(config["SOLVER"])
 opt.options["threads"] = 8
 opt.options["presolve"] = "choose"
 opt.options["log_file"] = "./Saidas/highs.log"
+
 # Resolvendo otimização
-
-
 m.dual = Suffix(direction= Suffix.IMPORT)
 results = opt.solve(m,tee=False,load_solutions=False)
 time_end_exec = time.perf_counter()
-elapsed =  time_end_exec - time_start_exec
 
 status = results.solver.status
 termination = results.solver.termination_condition
-print(f"Status da solução: {status} ({termination})")
+print(f"Status da solução: {termination}")
 
 if termination == TerminationCondition.optimal:
     m.solutions.load_from(results)
@@ -111,24 +109,39 @@ if termination == TerminationCondition.optimal:
     print("")
     read_data.report(m)
 else:
-    print("Modelo não retornou solução viável.")
-    print("Salvando arquivo de inviabilidades: inviab.log")
-    # cria logger
+    print(" Modelo não retornou solução viável.")
+    print("")
+    print(" Reconstruindo modelo com variáveis de folga.")
+    print("")
+    m = model.build(sist, add_slack=True)
+    m.dual = Suffix(direction= Suffix.IMPORT)
+    print(" Resolvendo PL. ")
+    print("")
+    results = opt.solve(m,tee=False,load_solutions=False)
+    status = results.solver.status
+    termination = results.solver.termination_condition
+    print(f"Status da solução: {termination}")
+    m.solutions.load_from(results)
+    obj_value = m.obj()
+    print(f"Valor da função objetivo (com folgas): {obj_value:.2f} R$")
+    print("")
+    print("Processando relatórios de saida.")
+    print("")
+    read_data.report(m)
+
     logger = logging.getLogger("infeasible_logger")
     logger.setLevel(logging.INFO)
+    if not logger.handlers:
+        file_handler = logging.FileHandler("./Saidas/inviab.log", mode="w")
+        formatter = logging.Formatter("%(message)s")
+        file_handler.setFormatter(formatter)
+        logger.addHandler(file_handler)
+        for k in m.slack_index:
+            val = (pyo_var(m.slack_pos[k]) + pyo_var(m.slack_neg[k]))
+            cod, t, di, df = k
+            logger.info(f"Restrição {cod} | {t} | violação: {val:.2f}")
 
-    # handler para arquivo
-    file_handler = logging.FileHandler("./Saidas/inviab.log", mode="w")
-    file_handler.setLevel(logging.INFO)
-
-    formatter = logging.Formatter("%(message)s")
-    file_handler.setFormatter(formatter)
-
-    logger.addHandler(file_handler)
-
-# escreve inviabilidades
-log_infeasible_constraints(m, logger=logger)
-m.write("./Saidas/modelo.lp", io_options={"symbolic_solver_labels": True})
+elapsed =  time_end_exec - time_start_exec
 total_execution_time = int(time_end_exec - time_start_exec)
 print(f"Tempo de execução {str(timedelta(seconds=total_execution_time))}")
 print("")

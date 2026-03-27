@@ -147,10 +147,6 @@ def report(m, outpath = "./Saidas"):
 
             demanda_liq = demanda - (ren - curtail)
 
-            lhs = gh + gt + interc + deficit
-            rhs = demanda_liq
-            gap = lhs - rhs
-
             cmo = m.dual[m.power_bal[s,t]] if hasattr(m, "dual") else None
 
             rows.append({
@@ -164,9 +160,6 @@ def report(m, outpath = "./Saidas"):
                 "deficit": deficit,
                 "demanda": demanda,
                 "demanda_liq": demanda_liq,
-                "lhs": lhs,
-                "rhs": rhs,
-                "gap": gap,
                 "cmo": cmo
             })
 
