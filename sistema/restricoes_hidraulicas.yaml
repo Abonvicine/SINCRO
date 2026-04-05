@@ -13,11 +13,11 @@ RHV_13:
     LINF: 782.89
 
 RHV_15:
-  DESCRICAO: Nivel minimo de 446.50 m (48.29% VU / 1239.04 hm3), de acordo com o FSARH 75
+  DESCRICAO: Barra Bonita - Nivel minimo de 446.50 m (48.29% VU / 1239.04 hm3), de acordo com o FSARH 75
   TIPO: LIMITE
   INTERVALO: PERIODO
   VI: 0
-  EXPR: VARM(15)
+  EXPR: VARM(37)
   LIM:
   - DATA_I: 2026-01-01 00:00:00
     DATA_F: 2026-01-31 00:00:00
@@ -228,7 +228,7 @@ RHV_101:
     LSUP: 38365.22
     LINF: 3898.20
 
-RHV_101:
+RHV_105:
   DESCRICAO:  Nivel maximo de 300.00 m (71.72% VU / 1476.62 hm3), de acordo com o FSARH 6272, valido de julho ate outubro
   INTERVALO: PERIODO
   VI: 0
@@ -931,7 +931,7 @@ RHQ_125:
   LIM:
   - DATA_I: 2026-01-01 00:00:00
     DATA_F: 2026-01-31 00:00:00
-    LSUP: 71.00
+    LSUP: 99999.0
     LINF: 71.00
 
 RHQ_149:

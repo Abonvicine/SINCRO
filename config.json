@@ -7,6 +7,7 @@
     "SOLVER":"appsi_highs",
     "PROD_HIDR":"CONSTANTE",
     "SALVAR_MODELO_TXT": false,
-    "HABILITA_RES_HIDRO": true,
-    "HABILITA_RES_ELETR": false
+    "HABILITA_RES_HIDRO": false,
+    "HABILITA_RES_ELETR": false,
+    "HABILITA_MOD_HIDRO": false
 }

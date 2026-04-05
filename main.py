@@ -4,7 +4,7 @@ import json
 import pandas as pd
 import read_data
 import model
-import view
+import utils
 import logging
 from datetime import timedelta
 from pathlib import Path
@@ -41,6 +41,13 @@ hidr_res = read_data.parse_yaml(os.path.join(this_path,"sistema","restricoes_hid
 # Dados de cadastro das usinas Hidrelétricas e Térmicas
 uhe_cad = read_data.uhe_data(pd.ExcelFile(os.path.join(this_path, "Dados de Entrada", "cadastro_uhe.xlsx")), print_uhe = False)
 ute_cad = read_data.ute_data(pd.ExcelFile(os.path.join(this_path, "Dados de Entrada", "cadastro_ute.xlsx")), print_ute = False)
+modifs = read_data.modif(pd.ExcelFile(os.path.join(this_path, "Dados de Entrada", "modifs.xlsx")))
+
+if config["HABILITA_MOD_HIDRO"]:
+    print("")
+    print(" Aplicando modificação de cadastro de UHE's.")
+    print("")
+    uhe_cad = utils.apply_modifs(uhe_cad, modifs, save_file = True)
 
 # Dados de entrada ------------------------------------------------
 uhe_init = read_data.uhe_init(os.path.join(this_path, "Dados de Entrada", "hidro_init.xlsx"))
@@ -50,9 +57,9 @@ renovaveis = read_data.unsi(os.path.join(this_path,"Dados de Entrada", "renovave
 vazoes = read_data.vazoes(os.path.join(this_path,"Dados de Entrada", "vazoes.xlsx"))
 # vendo configuracao das cascatas
 
-view.draw_upstreams(uhe_cad, list(uhe_init.keys()),"./Saidas/cascatas.txt")
-montantes = view.upstream(uhe_cad, list(uhe_init.keys()))
-view.write_upstream_txt(montantes, "./Saidas/upstreams.txt")
+utils.draw_upstreams(uhe_cad, list(uhe_init.keys()),"./Saidas/cascatas.txt")
+montantes = utils.upstream(uhe_cad, list(uhe_init.keys()))
+utils.write_upstream_txt(montantes, "./Saidas/upstreams.txt")
 
 sist = {
     "config":config,
@@ -94,7 +101,6 @@ opt.options["log_file"] = "./Saidas/highs.log"
 # Resolvendo otimização
 m.dual = Suffix(direction= Suffix.IMPORT)
 results = opt.solve(m,tee=False,load_solutions=False)
-time_end_exec = time.perf_counter()
 
 status = results.solver.status
 termination = results.solver.termination_condition
@@ -113,6 +119,7 @@ else:
     print("")
     print(" Reconstruindo modelo com variáveis de folga.")
     print("")
+
     m = model.build(sist, add_slack=True)
     m.dual = Suffix(direction= Suffix.IMPORT)
     print(" Resolvendo PL. ")
@@ -121,27 +128,33 @@ else:
     status = results.solver.status
     termination = results.solver.termination_condition
     print(f"Status da solução: {termination}")
-    m.solutions.load_from(results)
-    obj_value = m.obj()
-    print(f"Valor da função objetivo (com folgas): {obj_value:.2f} R$")
-    print("")
-    print("Processando relatórios de saida.")
-    print("")
-    read_data.report(m)
+    
+    if termination == TerminationCondition.optimal:
+        m.solutions.load_from(results)
+        obj_value = m.obj()
+        print(f"Valor da função objetivo (com folgas): {obj_value:.2f} R$")
+        print("")
+        print("Processando relatórios de saida.")
+        print("")
+        read_data.report(m)
 
-    logger = logging.getLogger("infeasible_logger")
-    logger.setLevel(logging.INFO)
-    if not logger.handlers:
-        file_handler = logging.FileHandler("./Saidas/inviab.log", mode="w")
-        formatter = logging.Formatter("%(message)s")
-        file_handler.setFormatter(formatter)
-        logger.addHandler(file_handler)
-        for k in m.slack_index:
-            val = (pyo_var(m.slack_pos[k]) + pyo_var(m.slack_neg[k]))
-            cod, t, di, df = k
-            logger.info(f"Restrição {cod} | {t} | violação: {val:.2f}")
+        logger = logging.getLogger("infeasible_logger")
+        logger.setLevel(logging.INFO)
+        if not logger.handlers:
+            file_handler = logging.FileHandler("./Saidas/inviab.log", mode="w")
+            formatter = logging.Formatter("%(message)s")
+            file_handler.setFormatter(formatter)
+            logger.addHandler(file_handler)
+            for k in m.slack_index:
+                val = (pyo_var(m.slack_pos[k]) + pyo_var(m.slack_neg[k]))
+                if abs(val) > 1e-4:
+                    cod, t, di, df = k
+                    logger.info(f"Restricao {cod} | {t} | violacao: {val:.2f}")
+    else:
+        print("Ainda não foi possível obter uma solução viável.")
+        print("Falha na execução.")
 
-elapsed =  time_end_exec - time_start_exec
+time_end_exec = time.perf_counter()
 total_execution_time = int(time_end_exec - time_start_exec)
 print(f"Tempo de execução {str(timedelta(seconds=total_execution_time))}")
 print("")

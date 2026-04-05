@@ -1,4 +1,13 @@
 import os
+import pandas as pd
+
+def apply_modifs(uhe_dict,modifs,save_file = False):
+    for m in modifs:
+        uhe_dict[m["COD"]][m["PARAM"]] = m["VALOR"]
+    if save_file:
+        df = pd.DataFrame(uhe_dict,)
+        df.to_excel("./Saidas/uhe_modif.xlsx", sheet_name="UHE")
+    return uhe_dict
 
 def draw_upstreams(uhe_dict, usinas_simuladas, filepath):
 

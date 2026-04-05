@@ -134,7 +134,7 @@ def create_var(model,sist):
     else:
         def prod_const_rule(m,i):
             vi = m.v_util[i] + m.volmin[i]
-            return m.prod[i]*(sum(m.pcv[i][x]*(vi**x) for x in range(0,5)) - m.jusmed[i])
+            return max(m.prod[i]*(sum(m.pcv[i][x]*(vi**x) for x in range(0,5)) - m.jusmed[i]),0)
         model.prod_const = pyo.Expression(model.uhe,rule = prod_const_rule)
 
         def gh_rule(m,i,t):

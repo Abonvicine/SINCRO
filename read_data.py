@@ -28,6 +28,10 @@ def uhe_data(datafile, print_uhe = False) -> dict:
             print(f"UHE ({key:>3.0f}) -> {value['NOME']}")
     return uhe
 
+def modif(datafile) -> dict:
+    modif = pd.read_excel(datafile).to_dict("records")
+    return modif
+
 def ute_data(datafile, print_ute = False) -> dict:
     cad_ute = pd.read_excel(datafile, index_col = 0)
     ute = cad_ute.to_dict("index")
