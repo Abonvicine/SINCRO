@@ -15,6 +15,14 @@ def create_sets(model,sist):
         for j in list(i.keys()):
             a, b = j.split(">")
             interc.append((int(a),int(b)))
+    bomb_uhe = []
+    for _, i in sist["bomb"].items():
+        bomb_uhe.append((int(i["MONTANTE"]),int(i["JUSANTE"])))
+    
+    tviag_uhe = {}
+    for i, j in sist["tviag"].items():
+        a, b = i.split(">")
+        tviag_uhe[(int(a),int(b))] = int(j)
 
     # criando conjuntos ------------------------------------
     # estagios 
@@ -24,6 +32,12 @@ def create_sets(model,sist):
     model.ute = pyo.Set(initialize = list(sist["ute_init"].keys()))
     model.unsi = pyo.Set(initialize = list(sist["unsi"].keys()))
     model.unsi_cut = pyo.Set(initialize = [i for i, d in sist["unsi"].items() if d["HABILITA_CORTE"]])
+
+    # usinas de bombeamento
+    model.uhe_bomb = pyo.Set(initialize = bomb_uhe)
+    # tempo de viagem
+    model.uhe_tviag = pyo.Set(initialize = list(tviag_uhe.keys()))
+    
     # Intercambios
     model.flux = pyo.Set(initialize = interc)
     # submercados/ree
@@ -48,7 +62,7 @@ def create_params(model, sist):
     for date, i in sist["demanda"].items():
         for s in i.keys():
             demanda[(sub_mne[s], date.to_pydatetime())] = i[s]
-        
+    
     ren = {}
     for s, data in sist["renovaveis"].items():
         for i in data:
@@ -58,6 +72,7 @@ def create_params(model, sist):
     # conjunto de usinas por submercado
     uhe_sub = {sub: [i for i, data in sist["uhe"].items() if (data["SUB"] == sub) and i in (list(sist["uhe_init"].keys()))] for sub in list(sist["sub"].keys())}
     ute_sub = {sub: [i for i, data in sist["ute"].items() if (data["SUB"] == sub) and i in (list(sist["ute_init"].keys()))] for sub in list(sist["sub"].keys())}
+    
     #usinas de jusante
     cascata = {cod:[] for cod in list(sist["uhe"].keys())}
     for cod, data in sist["uhe"].items():
@@ -65,6 +80,13 @@ def create_params(model, sist):
             if cod in list(sist["uhe_init"].keys()):
                 cascata[data["JUSANTE"]].append(cod)
     
+    #usinas de desvio
+    desvio = {cod:[] for cod in list(sist["uhe"].keys())}
+    for cod, data in sist["uhe"].items():
+        if data["DESVIO"] != 0 and data["DESVIO"] in list(sist["uhe_init"].keys()):
+            if cod in list(sist["uhe_init"].keys()):
+                desvio[data["DESVIO"]].append(cod)
+
     #parametros das UHE
     volmax = {cod:data["VOLMAX"] for cod, data in sist["uhe"].items() if cod in list(sist["uhe_init"].keys())}
     volmin = {cod:data["VOLMIN"] for cod, data in sist["uhe"].items() if cod in list(sist["uhe_init"].keys())}
@@ -99,6 +121,8 @@ def create_params(model, sist):
     model.prod = pyo.Param(model.uhe,initialize = prod, domain = pyo.NonNegativeReals)
     model.v_util = pyo.Param(model.uhe,initialize = v_util, domain = pyo.NonNegativeReals)
     model.uhe_mont = pyo.Param(model.uhe, initialize = uhe_mont, domain=pyo.Any, default=None)
+    model.uhe_just = pyo.Param(model.uhe, initialize = cascata, domain=pyo.Any, default=None)
+    model.uhe_desv = pyo.Param(model.uhe, initialize = desvio, domain=pyo.Any, default=None)
     model.cvu = pyo.Param(model.ute,initialize = cvu ,domain=pyo.NonNegativeReals)
     model.disp_term = pyo.Param(model.ute, initialize = disp ,domain=pyo.NonNegativeReals)
     model.inflex_term = pyo.Param(model.ute, initialize = inflex ,domain=pyo.NonNegativeReals)
@@ -109,6 +133,8 @@ def create_var(model,sist):
     model.v = pyo.Var(model.uhe, model.T, domain = pyo.NonNegativeReals, bounds = (0,99999))
     model.q_maq = pyo.Var(model.uhe,model.len_vec, model.T, domain = pyo.NonNegativeReals,bounds = (0,99999))
     model.s = pyo.Var(model.uhe, model.T, domain = pyo.NonNegativeReals,bounds = (0,99999))
+    model.dv = pyo.Var(model.uhe, model.T, domain = pyo.NonNegativeReals,bounds = (0,99999))
+    model.b = pyo.Var(model.uhe, model.T, domain = pyo.NonNegativeReals,bounds = (0,99999))
     model.gt = pyo.Var(model.ute, model.T, domain = pyo.NonNegativeReals,bounds = (0,99999))
     model.itc = pyo.Var(model.flux, model.T, domain = pyo.NonNegativeReals,bounds = (0,99999))
     model.df = pyo.Var(model.T, domain = pyo.NonNegativeReals,bounds = (0,99999))
@@ -117,7 +143,7 @@ def create_var(model,sist):
     def u_rule(m,uhe,t):
         return sum(m.q_maq[uhe,i,t]*m.maq[uhe,i] for i in m.len_vec)
     model.u = pyo.Expression(model.uhe,model.T, rule = u_rule)
-
+    
     def dfl_rule(m,i,t):
         return m.u[i,t] + m.s[i,t]
     model.qd = pyo.Expression(model.uhe,model.T,rule = dfl_rule)

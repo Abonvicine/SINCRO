@@ -30,6 +30,7 @@ config = json.load(open(os.path.join(this_path,"config.json")))
 for param, value in config.items():
     print(f" -> {param.ljust(20)}:{value}")
 print("")
+
 # informações do Sistema
 sub = read_data.parse_yaml(os.path.join(this_path,"sistema","sub.yaml"))
 ree = read_data.parse_yaml(os.path.join(this_path,"sistema","ree.yaml"))
@@ -37,12 +38,15 @@ interc = read_data.parse_yaml(os.path.join(this_path,"sistema","interc.yaml"))
 unsi = read_data.parse_yaml(os.path.join(this_path,"sistema","unsi.yaml"))
 elec_res = read_data.parse_yaml(os.path.join(this_path,"sistema","restricoes_eletricas.yaml"))
 hidr_res = read_data.parse_yaml(os.path.join(this_path,"sistema","restricoes_hidraulicas.yaml"))
+bomb = read_data.parse_yaml(os.path.join(this_path,"sistema","bomb.yaml"))
+tviag = read_data.parse_yaml(os.path.join(this_path,"sistema","tviag.yaml"))
 
 # Dados de cadastro das usinas Hidrelétricas e Térmicas
 uhe_cad = read_data.uhe_data(pd.ExcelFile(os.path.join(this_path, "Dados de Entrada", "cadastro_uhe.xlsx")), print_uhe = False)
 ute_cad = read_data.ute_data(pd.ExcelFile(os.path.join(this_path, "Dados de Entrada", "cadastro_ute.xlsx")), print_ute = False)
 modifs = read_data.modif(pd.ExcelFile(os.path.join(this_path, "Dados de Entrada", "modifs.xlsx")))
 
+# Mensagem de inclusão de modificações de cadastro
 if config["HABILITA_MOD_HIDRO"]:
     print("")
     print(" Aplicando modificação de cadastro de UHE's.")
@@ -55,6 +59,7 @@ ute_init = read_data.uhe_init(os.path.join(this_path, "Dados de Entrada", "term_
 demanda = read_data.demanda(os.path.join(this_path, "Dados de Entrada", "demanda.xlsx"))
 renovaveis = read_data.unsi(os.path.join(this_path,"Dados de Entrada", "renovaveis.xlsx"), sub = sub)
 vazoes = read_data.vazoes(os.path.join(this_path,"Dados de Entrada", "vazoes.xlsx"))
+
 # vendo configuracao das cascatas
 
 utils.draw_upstreams(uhe_cad, list(uhe_init.keys()),"./Saidas/cascatas.txt")
@@ -76,7 +81,9 @@ sist = {
     "vazoes":vazoes,
     "elec_res":elec_res,
     "hidr_res":hidr_res,
-    "montantes":montantes
+    "montantes":montantes,
+    "bomb":bomb,
+    "tviag":tviag
 }
 
 # Construindo o modelo --------------------------
