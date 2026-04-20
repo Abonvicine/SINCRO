@@ -15,9 +15,6 @@ def create_sets(model,sist):
         for j in list(i.keys()):
             a, b = j.split(">")
             interc.append((int(a),int(b)))
-    bomb_uhe = []
-    for _, i in sist["bomb"].items():
-        bomb_uhe.append((int(i["MONTANTE"]),int(i["JUSANTE"])))
     
     tviag_uhe = {}
     for i, j in sist["tviag"].items():
@@ -25,16 +22,18 @@ def create_sets(model,sist):
         tviag_uhe[(int(a),int(b))] = int(j)
 
     # criando conjuntos ------------------------------------
+
+    # tamanho dos vetores
+    model.len_vec = pyo.RangeSet(1,5)
     # estagios 
     model.T = pyo.Set(initialize = [start + timedelta(hours=i) for i in range(hour_interval+1)])
+
     # lista de usinas
     model.uhe = pyo.Set(initialize = list(sist["uhe_init"].keys()))
     model.ute = pyo.Set(initialize = list(sist["ute_init"].keys()))
     model.unsi = pyo.Set(initialize = list(sist["unsi"].keys()))
     model.unsi_cut = pyo.Set(initialize = [i for i, d in sist["unsi"].items() if d["HABILITA_CORTE"]])
 
-    # usinas de bombeamento
-    model.uhe_bomb = pyo.Set(initialize = bomb_uhe)
     # tempo de viagem
     model.uhe_tviag = pyo.Set(initialize = list(tviag_uhe.keys()))
     
@@ -43,9 +42,12 @@ def create_sets(model,sist):
     # submercados/ree
     model.sub = pyo.Set(initialize = list(sist["sub"].keys())) 
     model.ree = pyo.Set(initialize = list(sist["ree"].keys()))
-    # tamanho dos vetores
-    model.len_vec = pyo.RangeSet(1,5)
 
+    # usinas com desvio e bombeamento
+    conj_uhe_desv = [i for i,j in sist["uhe"].items() if (j["DESVIO"] != 0 and i in list(sist["uhe_init"].keys()))]
+    conj_uhe_bomb = [i for i,j in sist["bomb"].items()]
+    model.conj_uhe_desv = pyo.Set(initialize = conj_uhe_desv)
+    model.conj_uhe_bomb = pyo.Set(initialize = conj_uhe_bomb)
     return model
 
 def create_params(model, sist):
@@ -72,20 +74,6 @@ def create_params(model, sist):
     # conjunto de usinas por submercado
     uhe_sub = {sub: [i for i, data in sist["uhe"].items() if (data["SUB"] == sub) and i in (list(sist["uhe_init"].keys()))] for sub in list(sist["sub"].keys())}
     ute_sub = {sub: [i for i, data in sist["ute"].items() if (data["SUB"] == sub) and i in (list(sist["ute_init"].keys()))] for sub in list(sist["sub"].keys())}
-    
-    #usinas de jusante
-    cascata = {cod:[] for cod in list(sist["uhe"].keys())}
-    for cod, data in sist["uhe"].items():
-        if data["JUSANTE"] != 0 and data["JUSANTE"] in list(sist["uhe_init"].keys()):
-            if cod in list(sist["uhe_init"].keys()):
-                cascata[data["JUSANTE"]].append(cod)
-    
-    #usinas de desvio
-    desvio = {cod:[] for cod in list(sist["uhe"].keys())}
-    for cod, data in sist["uhe"].items():
-        if data["DESVIO"] != 0 and data["DESVIO"] in list(sist["uhe_init"].keys()):
-            if cod in list(sist["uhe_init"].keys()):
-                desvio[data["DESVIO"]].append(cod)
 
     #parametros das UHE
     volmax = {cod:data["VOLMAX"] for cod, data in sist["uhe"].items() if cod in list(sist["uhe_init"].keys())}
@@ -98,7 +86,32 @@ def create_params(model, sist):
     jusmed = {cod:data["CFUGAMED"] for cod, data in sist["uhe"].items() if cod in list(sist["uhe_init"].keys())}      
     prod = {cod:data["PROD_ESP"] for cod, data in sist["uhe"].items() if cod in list(sist["uhe_init"].keys())}   
     v_util = {cod:(data["VUTIL"]/100)*(sist["uhe"][cod]["VUTIL"]) for cod, data in sist["uhe_init"].items()}
-    uhe_mont = sist["montantes"]
+
+    #uhe_mont = sist["montantes"]
+
+    # conjuntos de desvios, jusantes e montantes
+    uhe_desv = {cod:[] for cod in list(sist["uhe"].keys()) if cod in list(sist["uhe_init"].keys())}
+    uhe_mont = {cod:[] for cod in list(sist["uhe"].keys()) if cod in list(sist["uhe_init"].keys())}
+    uhe_just = {cod:[] for cod in list(sist["uhe"].keys()) if cod in list(sist["uhe_init"].keys())}
+
+    for cod, data in sist["uhe"].items():
+        if data["DESVIO"] in list(sist["uhe_init"].keys()) and cod in list(sist["uhe_init"].keys()):
+            if data["DESVIO"] != 0: 
+                uhe_desv[data["DESVIO"]].append(cod)
+        if data["JUSANTE"] in list(sist["uhe_init"].keys()) and cod in list(sist["uhe_init"].keys()):
+            if data["JUSANTE"] != 0:
+                uhe_mont[data["JUSANTE"]].append(cod)   
+        if cod in list(sist["uhe_init"].keys()) and cod in list(sist["uhe_init"].keys()):
+            if data["JUSANTE"] != 0:
+                uhe_just[cod].append(data["JUSANTE"])
+       
+    #usinas de bombeamento
+    uhe_bomb = {cod:[] for cod in list(sist["uhe"].keys()) if cod in list(sist["uhe_init"].keys())}
+    for cod, data in sist["bomb"].items():
+        uhe_bomb[data["JUSANTE"]].append(cod)  
+
+    bomb_demand = {cod:data["CONS"] for cod, data in sist["bomb"].items()}
+    bomb_sub = {cod:data["SUB"] for cod, data in sist["bomb"].items()} 
 
     #parametros das UTE
     cvu = {cod:data["CUSTO"] for cod, data in sist["ute_init"].items()}
@@ -120,12 +133,15 @@ def create_params(model, sist):
     model.jusmed = pyo.Param(model.uhe,initialize = jusmed ,domain=pyo.Reals)
     model.prod = pyo.Param(model.uhe,initialize = prod, domain = pyo.NonNegativeReals)
     model.v_util = pyo.Param(model.uhe,initialize = v_util, domain = pyo.NonNegativeReals)
-    model.uhe_mont = pyo.Param(model.uhe, initialize = uhe_mont, domain=pyo.Any, default=None)
-    model.uhe_just = pyo.Param(model.uhe, initialize = cascata, domain=pyo.Any, default=None)
-    model.uhe_desv = pyo.Param(model.uhe, initialize = desvio, domain=pyo.Any, default=None)
+    model.uhe_mont = pyo.Param(model.uhe, initialize = uhe_mont, domain=pyo.Any, default=[])
+    model.uhe_just = pyo.Param(model.uhe, initialize = uhe_just, domain=pyo.Any, default=[])
+    model.uhe_desv = pyo.Param(model.uhe, initialize = uhe_desv, domain=pyo.Any, default=[])
+    model.uhe_bomb = pyo.Param(model.uhe, initialize = uhe_bomb, domain=pyo.Any, default=[])
     model.cvu = pyo.Param(model.ute,initialize = cvu ,domain=pyo.NonNegativeReals)
     model.disp_term = pyo.Param(model.ute, initialize = disp ,domain=pyo.NonNegativeReals)
     model.inflex_term = pyo.Param(model.ute, initialize = inflex ,domain=pyo.NonNegativeReals)
+    model.bomb_demand = pyo.Param(model.conj_uhe_bomb, initialize = bomb_demand ,domain=pyo.NonNegativeReals, default = 0)
+    model.bomb_sub = pyo.Param(model.conj_uhe_bomb, initialize = bomb_sub ,domain=pyo.NonNegativeReals)
     return model
 
 def create_var(model,sist):
@@ -133,13 +149,24 @@ def create_var(model,sist):
     model.v = pyo.Var(model.uhe, model.T, domain = pyo.NonNegativeReals, bounds = (0,99999))
     model.q_maq = pyo.Var(model.uhe,model.len_vec, model.T, domain = pyo.NonNegativeReals,bounds = (0,99999))
     model.s = pyo.Var(model.uhe, model.T, domain = pyo.NonNegativeReals,bounds = (0,99999))
-    model.dv = pyo.Var(model.uhe, model.T, domain = pyo.NonNegativeReals,bounds = (0,99999))
-    model.b = pyo.Var(model.uhe, model.T, domain = pyo.NonNegativeReals,bounds = (0,99999))
+    model.dv = pyo.Var(model.uhe, model.T, domain = pyo.NonNegativeReals,bounds = (0,0))
+    model.b = pyo.Var(model.uhe, model.T, domain = pyo.NonNegativeReals,bounds = (0,0))
     model.gt = pyo.Var(model.ute, model.T, domain = pyo.NonNegativeReals,bounds = (0,99999))
     model.itc = pyo.Var(model.flux, model.T, domain = pyo.NonNegativeReals,bounds = (0,99999))
     model.df = pyo.Var(model.T, domain = pyo.NonNegativeReals,bounds = (0,99999))
     model.curtail = pyo.Var(model.sub, model.unsi_cut, model.T, domain = pyo.NonNegativeReals,bounds = (0,99999))
     
+    # aplicando limites para usinas de desvio
+    for i in model.conj_uhe_desv:
+        for t in model.T:
+            model.dv[i,t].setub(99999)
+
+    # aplicando limites para usinas de bombeamento
+    for i in model.conj_uhe_bomb:
+        for t in model.T:
+            model.b[i,t].setub(sist["bomb"][i]["QMAX"])
+            model.b[i,t].setlb(sist["bomb"][i]["QMIN"])
+
     def u_rule(m,uhe,t):
         return sum(m.q_maq[uhe,i,t]*m.maq[uhe,i] for i in m.len_vec)
     model.u = pyo.Expression(model.uhe,model.T, rule = u_rule)
@@ -172,18 +199,25 @@ def create_var(model,sist):
 def create_physical_constraints(model):
 
     def qmont_rule(m,uhe,t):
-        if m.uhe_mont[uhe] == None:
-            return 0.00
-        else:
-            return sum(m.qd[uhe_mont,t] for uhe_mont in m.uhe_mont[uhe])
+        qmont = 0.00
+        qmont += sum(m.qd[uhe_mont,t] for uhe_mont in m.uhe_mont[uhe])
+        return qmont
     model.qmont = pyo.Expression(model.uhe,model.T, rule = qmont_rule)
-    
+
+    def qadic_rule(m,uhe,t):
+        qadic = 0.00
+        qadic += sum(m.dv[uhe_desv,t] for uhe_desv in m.uhe_desv[uhe])
+        qadic += sum(m.dv[uhe_bomb,t] for uhe_bomb in m.uhe_bomb[uhe])
+        return qadic
+    model.qadic = pyo.Expression(model.uhe,model.T, rule = qadic_rule)
+
     def hydro_bal_rule(m,i,t):
+        delta_vol = 0.0036*(m.afl[i,t] - m.qd[i,t] - m.dv[i,t] - m.b[i,t] + m.qmont[i,t] + m.qadic[i,t])
         if t == m.T.first():
             vi = m.v_util[i] + m.volmin[i]
-            return m.v[i,t] == vi + 0.0036*(m.afl[i,t] + m.qmont[i,t] - m.qd[i,t])
+            return m.v[i,t] == vi + delta_vol
         else:
-            return m.v[i,t] == m.v[i,t-timedelta(hours=1)] + 0.0036*(m.afl[i,t] + m.qmont[i,t] - m.qd[i,t])
+            return m.v[i,t] == m.v[i,t-timedelta(hours=1)] + delta_vol
     model.hydro_bal = pyo.Constraint(model.uhe, model.T, rule=hydro_bal_rule)
 
     def interc_net_rule(m,s,t):
@@ -208,8 +242,14 @@ def create_physical_constraints(model):
         return sum(m.curtail[s,r,t] for r in m.unsi_cut)
     model.cut_tot = pyo.Expression(model.sub,model.T,rule = cut_sub_rule)
 
+    def demand_bomb_rule(m,s,t):
+        return sum(m.b[i,t]*m.bomb_demand[i] for i in m.conj_uhe_bomb if m.bomb_sub[i] == s)
+    model.demand_bomb_tot = pyo.Expression(model.sub,model.T,rule = demand_bomb_rule)
+
     def power_bal_rule(m,s,t):
-            return m.gh_sub[s,t] + m.gt_sub[s,t] + m.itc_net[s,t] + m.df[t] == m.demanda[s,t] - (m.ren_tot[s,t] - m.cut_tot[s,t])
+            lhs = m.gh_sub[s,t] + m.gt_sub[s,t] + m.itc_net[s,t] + (m.ren_tot[s,t] - m.cut_tot[s,t]) + m.df[t] 
+            rhs = m.demanda[s,t] + m.demand_bomb_tot[s,t]
+            return  lhs == rhs
     model.power_bal = pyo.Constraint(model.sub,model.T, rule = power_bal_rule)
 
     return model
@@ -245,6 +285,8 @@ def create_hydro_constraints(model, constraints, add_slack=False):
             "VARM": "v",
             "QTUR": "u",
             "QVER": "s",
+            "QDES": "dv",
+            "QBOM": "b",
             "QDEF": "qd",
             "GHID": "gh",
         }
@@ -301,7 +343,7 @@ def create_slacks(model):
 def create_objective(model,add_slack):
     
     def thermal_cost_rule(m):
-        return sum((m.gt[ter,t] - m.inflex_term[ter])*m.cvu[ter] for ter in m.ute for t in m.T)
+        return sum((m.gt[ter,t])*m.cvu[ter] for ter in m.ute for t in m.T)
     model.ct = pyo.Expression(rule=thermal_cost_rule)
     def deficit_cost_rule(m):
         return sum(m.df[t]*9000 for t in m.T)
@@ -318,8 +360,9 @@ def create_objective(model,add_slack):
         else:
             return sum((m.slack_pos[k]+m.slack_neg[k])*9000 for k in m.slack_index)
     model.pen_slack = pyo.Expression(rule=pen_slack_rule)
+    
     def obj(m):
-        return m.ct + m.cdef + m.pen_cut + m.pen_vert + m.pen_slack
+        return (m.ct + m.cdef + m.pen_cut + m.pen_vert + m.pen_slack)
     model.obj = pyo.Objective(rule=obj, sense=pyo.minimize)
 
     return model

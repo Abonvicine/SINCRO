@@ -96,16 +96,23 @@ if config["SALVAR_MODELO_TXT"]:
         m.pprint(ostream=f)
     print("template do modelo salvo em: model.txt")
 
-# Configurando o Solver
+# Configurando o Solver -------------------------
 print("")
 print(" Resolvendo PL. ")
 print("")
+
 opt = SolverFactory(config["SOLVER"])
-opt.options["threads"] = 8
+
+opt.options["threads"] = config["NUMERO_THREADS"]
 opt.options["presolve"] = "choose"
+
+if config["HABILITA_CROSSOVER"]:
+    opt.options["run_crossover"] = "choose"
+
 opt.options["log_file"] = "./Saidas/highs.log"
 
-# Resolvendo otimização
+# Resolvendo otimização -------------------------
+
 m.dual = Suffix(direction= Suffix.IMPORT)
 results = opt.solve(m,tee=False,load_solutions=False)
 
@@ -160,7 +167,7 @@ else:
     else:
         print("Ainda não foi possível obter uma solução viável.")
         print("Falha na execução.")
-
+# -----------------------------------------------
 time_end_exec = time.perf_counter()
 total_execution_time = int(time_end_exec - time_start_exec)
 print(f"Tempo de execução {str(timedelta(seconds=total_execution_time))}")

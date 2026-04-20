@@ -9,5 +9,7 @@
     "SALVAR_MODELO_TXT": false,
     "HABILITA_RES_HIDRO": false,
     "HABILITA_RES_ELETR": false,
-    "HABILITA_MOD_HIDRO": false
+    "HABILITA_MOD_HIDRO": true,
+    "HABILITA_CROSSOVER": true,
+    "NUMERO_THREADS": 8
 }

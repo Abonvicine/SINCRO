@@ -83,10 +83,13 @@ def report(m, outpath = "./Saidas"):
                 "uhe": i,
                 "hora": t,
                 "volume": pyo.value(m.v[i,t]),
-                "turb": pyo.value(m.u[i,t]),
-                "vert": pyo.value(m.s[i,t]),
-                "geracao": pyo.value(m.gh[i,t])
+                "qtur": pyo.value(m.u[i,t]),
+                "qvert": pyo.value(m.s[i,t]),
+                "qdesv": pyo.value(m.dv[i,t]),
+                "qbomb": pyo.value(m.b[i,t]),
+                "ghidro": pyo.value(m.gh[i,t])
             })
+    
     df_hidro = pd.DataFrame(hidro_rows)
     df_hidro.to_excel(f"{outpath}/hidro.xlsx", index=False)
 
