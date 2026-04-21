@@ -59,7 +59,7 @@ ute_init = read_data.uhe_init(os.path.join(this_path, "Dados de Entrada", "term_
 demanda = read_data.demanda(os.path.join(this_path, "Dados de Entrada", "demanda.xlsx"))
 renovaveis = read_data.unsi(os.path.join(this_path,"Dados de Entrada", "renovaveis.xlsx"), sub = sub)
 vazoes = read_data.vazoes(os.path.join(this_path,"Dados de Entrada", "vazoes.xlsx"))
-
+defluencias = read_data.vazoes(os.path.join(this_path,"Dados de Entrada", "defluencias.xlsx"))
 # vendo configuracao das cascatas
 
 utils.draw_upstreams(uhe_cad, list(uhe_init.keys()),"./Saidas/cascatas.txt")
@@ -83,7 +83,8 @@ sist = {
     "hidr_res":hidr_res,
     "montantes":montantes,
     "bomb":bomb,
-    "tviag":tviag
+    "tviag":tviag,
+    "defluencias":defluencias
 }
 
 # Construindo o modelo --------------------------

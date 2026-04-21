@@ -83,6 +83,8 @@ def report(m, outpath = "./Saidas"):
                 "uhe": i,
                 "hora": t,
                 "volume": pyo.value(m.v[i,t]),
+                "qinc": pyo.value(m.afl[i,t]),
+                "qmont": pyo.value(m.qmont[i,t]),
                 "qtur": pyo.value(m.u[i,t]),
                 "qvert": pyo.value(m.s[i,t]),
                 "qdesv": pyo.value(m.dv[i,t]),

@@ -10,35 +10,27 @@ def create_sets(model,sist):
     end = datetime.strptime(sist["config"]["PER_FIM"],"%d/%m/%Y %H:%M")
 
     hour_interval = int((end - start).total_seconds() / 3600)
-    interc = []
-    for _, i in sist["interc"].items():
-        for j in list(i.keys()):
-            a, b = j.split(">")
-            interc.append((int(a),int(b)))
+    model.T = pyo.Set(initialize = [start + timedelta(hours=i) for i in range(hour_interval+1)])
     
-    tviag_uhe = {}
-    for i, j in sist["tviag"].items():
-        a, b = i.split(">")
-        tviag_uhe[(int(a),int(b))] = int(j)
-
     # criando conjuntos ------------------------------------
 
     # tamanho dos vetores
     model.len_vec = pyo.RangeSet(1,5)
-    # estagios 
-    model.T = pyo.Set(initialize = [start + timedelta(hours=i) for i in range(hour_interval+1)])
-
+    
     # lista de usinas
     model.uhe = pyo.Set(initialize = list(sist["uhe_init"].keys()))
     model.ute = pyo.Set(initialize = list(sist["ute_init"].keys()))
     model.unsi = pyo.Set(initialize = list(sist["unsi"].keys()))
     model.unsi_cut = pyo.Set(initialize = [i for i, d in sist["unsi"].items() if d["HABILITA_CORTE"]])
-
-    # tempo de viagem
-    model.uhe_tviag = pyo.Set(initialize = list(tviag_uhe.keys()))
     
     # Intercambios
+    interc = []
+    for _, i in sist["interc"].items():
+        for j in list(i.keys()):
+            a, b = j.split(">")
+            interc.append((int(a),int(b)))
     model.flux = pyo.Set(initialize = interc)
+
     # submercados/ree
     model.sub = pyo.Set(initialize = list(sist["sub"].keys())) 
     model.ree = pyo.Set(initialize = list(sist["ree"].keys()))
@@ -48,16 +40,35 @@ def create_sets(model,sist):
     conj_uhe_bomb = [i for i,j in sist["bomb"].items()]
     model.conj_uhe_desv = pyo.Set(initialize = conj_uhe_desv)
     model.conj_uhe_bomb = pyo.Set(initialize = conj_uhe_bomb)
+
+    # usinas com tempo de viagem da água
+    uhe_tviag = []
+    for i,j in sist["uhe"].items():
+        if i in list(sist["uhe_init"].keys()):
+            uhe_tviag.append((int(i),int(j["JUSANTE"]))) 
+    model.uhe_tviag = pyo.Set(initialize = uhe_tviag)
+
+    #intervalo de tempo de viagem
+    tx = start - timedelta(hours=max(sist["tviag"].values()))
+    dur_tviag_interval = int((start - tx).total_seconds() / 3600)
+    model.T_ant = pyo.Set(initialize = [tx + timedelta(hours=i) for i in range(dur_tviag_interval+1)])
+
+    #intervalo de tempo completo (Anterior + estudo)
+    tx = start - timedelta(hours=max(sist["tviag"].values()))
+    dur_tviag_interval = int((end - tx).total_seconds() / 3600)
+    model.T_ext = pyo.Set(initialize = [tx + timedelta(hours=i) for i in range(dur_tviag_interval+1)])
+
     return model
 
 def create_params(model, sist):
 
-    # gerando dados nested -> flatten
-    # Afluencias
+    # Afluencias incrementais e defluencias anteriores ao inicio do estudo
     afl ={(i["COD"],i["PER"].to_pydatetime()):i["VAZ_INCR"] for i in sist["vazoes"]
           if i["COD"] in list(sist["uhe_init"].keys())}
-    
-    # Demanda e oferta dos Submercados
+    qd_ant ={(i["COD"],i["PER"].to_pydatetime()):i["VAZ_DFL"] for i in sist["defluencias"]
+          if i["COD"] in list(sist["uhe_init"].keys())}
+     
+    # Demanda e oferta renovavel dos Submercados
     sub_mne = {j["NOME"]:i for i, j in sist["sub"].items()}
 
     demanda = {}
@@ -85,9 +96,7 @@ def create_params(model, sist):
     pcv = {cod:np.array([data[f"PCV{i}"] for i in range(0,5)]) for cod, data in sist["uhe"].items() if cod in list(sist["uhe_init"].keys())}
     jusmed = {cod:data["CFUGAMED"] for cod, data in sist["uhe"].items() if cod in list(sist["uhe_init"].keys())}      
     prod = {cod:data["PROD_ESP"] for cod, data in sist["uhe"].items() if cod in list(sist["uhe_init"].keys())}   
-    v_util = {cod:(data["VUTIL"]/100)*(sist["uhe"][cod]["VUTIL"]) for cod, data in sist["uhe_init"].items()}
-
-    #uhe_mont = sist["montantes"]
+    v_util = {cod:(data["VUTIL"]/100)*(sist["uhe"][cod]["VOLMAX"]-sist["uhe"][cod]["VOLMIN"]) for cod, data in sist["uhe_init"].items()}
 
     # conjuntos de desvios, jusantes e montantes
     uhe_desv = {cod:[] for cod in list(sist["uhe"].keys()) if cod in list(sist["uhe_init"].keys())}
@@ -112,6 +121,13 @@ def create_params(model, sist):
 
     bomb_demand = {cod:data["CONS"] for cod, data in sist["bomb"].items()}
     bomb_sub = {cod:data["SUB"] for cod, data in sist["bomb"].items()} 
+    
+    # tempos de viagem da água
+
+    tviag = {i:0 for i in model.uhe_tviag}
+    for i, j in sist["tviag"].items():
+        a, b = i.split(">")
+        tviag[(int(a),int(b))] = int(j)
 
     #parametros das UTE
     cvu = {cod:data["CUSTO"] for cod, data in sist["ute_init"].items()}
@@ -119,6 +135,7 @@ def create_params(model, sist):
     inflex = {cod:data["INIT"] for cod, data in sist["ute_init"].items() if cod in list(sist["ute_init"].keys())} 
 
     model.afl = pyo.Param(model.uhe,model.T, initialize = afl, domain=pyo.NonNegativeReals,default=0.0)
+    model.qd_ant = pyo.Param(model.uhe,model.T_ant, initialize = qd_ant, domain=pyo.NonNegativeReals,default=0.0)
     model.demanda = pyo.Param(model.sub,model.T, initialize = demanda ,domain=pyo.NonNegativeReals,default=0.0)
     model.ren = pyo.Param(model.sub,model.unsi, model.T, initialize = ren ,domain=pyo.NonNegativeReals,default=0.0)
     model.volmax = pyo.Param(model.uhe,initialize = volmax ,domain=pyo.NonNegativeReals)
@@ -142,6 +159,7 @@ def create_params(model, sist):
     model.inflex_term = pyo.Param(model.ute, initialize = inflex ,domain=pyo.NonNegativeReals)
     model.bomb_demand = pyo.Param(model.conj_uhe_bomb, initialize = bomb_demand ,domain=pyo.NonNegativeReals, default = 0)
     model.bomb_sub = pyo.Param(model.conj_uhe_bomb, initialize = bomb_sub ,domain=pyo.NonNegativeReals)
+    model.tviag = pyo.Param(model.uhe_tviag, initialize=tviag, default=0, domain=pyo.Integers)
     return model
 
 def create_var(model,sist):
@@ -171,9 +189,12 @@ def create_var(model,sist):
         return sum(m.q_maq[uhe,i,t]*m.maq[uhe,i] for i in m.len_vec)
     model.u = pyo.Expression(model.uhe,model.T, rule = u_rule)
     
-    def dfl_rule(m,i,t):
-        return m.u[i,t] + m.s[i,t]
-    model.qd = pyo.Expression(model.uhe,model.T,rule = dfl_rule)
+    def dfl_rule(m,uhe,t):
+        if t < m.T.first():
+            return m.qd_ant[uhe,t]
+        else:
+            return m.u[uhe,t] + m.s[uhe,t]
+    model.qd = pyo.Expression(model.uhe,model.T_ext,rule = dfl_rule)
 
     if sist["config"]["PROD_HIDR"] == "LINEARIZADA":
         # DEFINIR ELEMENTOS LINEARES POR PARTES
@@ -200,7 +221,7 @@ def create_physical_constraints(model):
 
     def qmont_rule(m,uhe,t):
         qmont = 0.00
-        qmont += sum(m.qd[uhe_mont,t] for uhe_mont in m.uhe_mont[uhe])
+        qmont += sum(m.qd[uhe_mont,t - timedelta(hours = m.tviag[(uhe_mont,uhe)])] for uhe_mont in m.uhe_mont[uhe])
         return qmont
     model.qmont = pyo.Expression(model.uhe,model.T, rule = qmont_rule)
 
