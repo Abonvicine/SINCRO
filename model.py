@@ -34,6 +34,9 @@ def create_sets(model,sist):
     # submercados/ree
     model.sub = pyo.Set(initialize = list(sist["sub"].keys())) 
     model.ree = pyo.Set(initialize = list(sist["ree"].keys()))
+    # reais e ficticios
+    model.real = pyo.Set(initialize = list(i for i,j in sist["sub"].items() if j["TIPO"] == "REAL"))
+    model.fict = pyo.Set(initialize = list(i for i,j in sist["sub"].items() if j["TIPO"] == "FICT")) 
 
     # usinas com desvio e bombeamento
     conj_uhe_desv = [i for i,j in sist["uhe"].items() if (j["DESVIO"] != 0 and i in list(sist["uhe_init"].keys()))]
@@ -83,8 +86,8 @@ def create_params(model, sist):
                 ren[(sub_mne[s],k,i["PER"].to_pydatetime())] = i[r['NOME']]
 
     # conjunto de usinas por submercado
-    uhe_sub = {sub: [i for i, data in sist["uhe"].items() if (data["SUB"] == sub) and i in (list(sist["uhe_init"].keys()))] for sub in list(sist["sub"].keys())}
-    ute_sub = {sub: [i for i, data in sist["ute"].items() if (data["SUB"] == sub) and i in (list(sist["ute_init"].keys()))] for sub in list(sist["sub"].keys())}
+    uhe_sub = {sub: [i for i, data in sist["uhe"].items() if (data["SUB"] == sub) and i in (list(sist["uhe_init"].keys()))] for sub in model.real}
+    ute_sub = {sub: [i for i, data in sist["ute"].items() if (data["SUB"] == sub) and i in (list(sist["ute_init"].keys()))] for sub in model.real}
 
     #parametros das UHE
     volmax = {cod:data["VOLMAX"] for cod, data in sist["uhe"].items() if cod in list(sist["uhe_init"].keys())}
@@ -136,12 +139,12 @@ def create_params(model, sist):
 
     model.afl = pyo.Param(model.uhe,model.T, initialize = afl, domain=pyo.NonNegativeReals,default=0.0)
     model.qd_ant = pyo.Param(model.uhe,model.T_ant, initialize = qd_ant, domain=pyo.NonNegativeReals,default=0.0)
-    model.demanda = pyo.Param(model.sub,model.T, initialize = demanda ,domain=pyo.NonNegativeReals,default=0.0)
-    model.ren = pyo.Param(model.sub,model.unsi, model.T, initialize = ren ,domain=pyo.NonNegativeReals,default=0.0)
+    model.demanda = pyo.Param(model.real,model.T, initialize = demanda ,domain=pyo.NonNegativeReals,default=0.0)
+    model.ren = pyo.Param(model.real,model.unsi, model.T, initialize = ren ,domain=pyo.NonNegativeReals,default=0.0)
     model.volmax = pyo.Param(model.uhe,initialize = volmax ,domain=pyo.NonNegativeReals)
     model.volmin = pyo.Param(model.uhe,initialize = volmin ,domain=pyo.NonNegativeReals)
-    model.uhe_sub = pyo.Param(model.sub,initialize = uhe_sub ,domain=pyo.Any)
-    model.ute_sub = pyo.Param(model.sub,initialize = ute_sub ,domain=pyo.Any)
+    model.uhe_sub = pyo.Param(model.real,initialize = uhe_sub ,domain=pyo.Any)
+    model.ute_sub = pyo.Param(model.real,initialize = ute_sub ,domain=pyo.Any)
     model.maq = pyo.Param(model.uhe,model.len_vec,initialize = maq ,domain=pyo.Integers)
     model.qef = pyo.Param(model.uhe,model.len_vec,initialize = qef ,domain=pyo.NonNegativeReals)
     model.hef = pyo.Param(model.uhe,model.len_vec,initialize = hef, domain=pyo.NonNegativeReals)    
@@ -171,7 +174,7 @@ def create_var(model,sist):
     model.b = pyo.Var(model.uhe, model.T, domain = pyo.NonNegativeReals,bounds = (0,0))
     model.gt = pyo.Var(model.ute, model.T, domain = pyo.NonNegativeReals,bounds = (0,99999))
     model.itc = pyo.Var(model.flux, model.T, domain = pyo.NonNegativeReals,bounds = (0,99999))
-    model.df = pyo.Var(model.T, domain = pyo.NonNegativeReals,bounds = (0,99999))
+    model.df = pyo.Var(model.real,model.T, domain = pyo.NonNegativeReals,bounds = (0,99999))
     model.curtail = pyo.Var(model.sub, model.unsi_cut, model.T, domain = pyo.NonNegativeReals,bounds = (0,99999))
     
     # aplicando limites para usinas de desvio
@@ -249,28 +252,33 @@ def create_physical_constraints(model):
 
     def gh_sub_rule(m,s,t):
         return sum(m.gh[i,t] for i in m.uhe_sub[s])
-    model.gh_sub = pyo.Expression(model.sub,model.T,rule = gh_sub_rule)
+    model.gh_sub = pyo.Expression(model.real,model.T,rule = gh_sub_rule)
 
     def gt_sub_rule(m,s,t):
         return sum(m.gt[i,t] for i in m.ute_sub[s])
-    model.gt_sub = pyo.Expression(model.sub,model.T,rule = gt_sub_rule)
+    model.gt_sub = pyo.Expression(model.real,model.T,rule = gt_sub_rule)
     
     def ren_sub_rule(m,s,t):
         return sum(m.ren[s,r,t] for r in m.unsi)
-    model.ren_tot = pyo.Expression(model.sub,model.T,rule = ren_sub_rule)
+    model.ren_tot = pyo.Expression(model.real,model.T,rule = ren_sub_rule)
     
     def cut_sub_rule(m,s,t):
         return sum(m.curtail[s,r,t] for r in m.unsi_cut)
-    model.cut_tot = pyo.Expression(model.sub,model.T,rule = cut_sub_rule)
+    model.cut_tot = pyo.Expression(model.real,model.T,rule = cut_sub_rule)
 
     def demand_bomb_rule(m,s,t):
         return sum(m.b[i,t]*m.bomb_demand[i] for i in m.conj_uhe_bomb if m.bomb_sub[i] == s)
     model.demand_bomb_tot = pyo.Expression(model.sub,model.T,rule = demand_bomb_rule)
 
     def power_bal_rule(m,s,t):
-            lhs = m.gh_sub[s,t] + m.gt_sub[s,t] + m.itc_net[s,t] + (m.ren_tot[s,t] - m.cut_tot[s,t]) + m.df[t] 
-            rhs = m.demanda[s,t] + m.demand_bomb_tot[s,t]
-            return  lhs == rhs
+            if s in m.real:
+                lhs = m.gh_sub[s,t] + m.gt_sub[s,t] + m.itc_net[s,t] + (m.ren_tot[s,t] - m.cut_tot[s,t]) + m.df[s,t] 
+                rhs = m.demanda[s,t] + m.demand_bomb_tot[s,t]
+                return  lhs == rhs
+            else:
+                lhs = m.itc_net[s,t] 
+                rhs = 0
+                return  lhs == rhs               
     model.power_bal = pyo.Constraint(model.sub,model.T, rule = power_bal_rule)
 
     return model
@@ -367,10 +375,10 @@ def create_objective(model,add_slack):
         return sum((m.gt[ter,t])*m.cvu[ter] for ter in m.ute for t in m.T)
     model.ct = pyo.Expression(rule=thermal_cost_rule)
     def deficit_cost_rule(m):
-        return sum(m.df[t]*9000 for t in m.T)
+        return sum(m.df[s,t]*9000 for s in m.real for t in m.T )
     model.cdef = pyo.Expression(rule=deficit_cost_rule)
     def pen_curtail_rule(m):
-        return sum(m.cut_tot[s,t] for s in m.sub for t in m.T)*10
+        return sum(m.cut_tot[s,t] for s in m.real for t in m.T)*10
     model.pen_cut = pyo.Expression(rule=pen_curtail_rule)
     def pen_vert_rule(m):
         return sum(m.s[uhe,t] for uhe in m.uhe for t in m.T)*0.001

@@ -143,13 +143,13 @@ def report(m, outpath = "./Saidas"):
     # Relatorio de balanço
     rows = []
 
-    for s in m.sub:
+    for s in m.real:
         for t in m.T:
 
             gh = pyo.value(m.gh_sub[s,t])
             gt = pyo.value(m.gt_sub[s,t])
             interc = pyo.value(m.itc_net[s,t])
-            deficit = pyo.value(m.df[t])
+            deficit = pyo.value(m.df[s,t])
             ren = pyo.value(m.ren_tot[s,t])
             curtail = pyo.value(m.cut_tot[s,t])
             demanda = pyo.value(m.demanda[s,t])
