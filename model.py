@@ -360,7 +360,82 @@ def create_hydro_constraints(model, constraints, add_slack=False):
                     raise e
     return model
 
-def create_electrical_constraints(model, constraints):
+def create_electrical_constraints(model, constraints, add_slack=False):
+    pattern = re.compile(r'([A-Z_]+)\((\d+)(?:,(\d+))?\)')
+
+    def parse_expr(expr_str, model, t):
+
+        VAR_MAP = {
+            "GERH": "gh",     # geração hidráulica
+            "GERT": "gt",     # geração térmica
+            "INT":  "itc",    # intercâmbio entre subsistemas
+        }
+
+        def repl(match):
+            var = match.group(1)
+            idx1 = int(match.group(2))
+            idx2 = match.group(3)
+
+            if var not in VAR_MAP:
+                raise ValueError(f"Variável desconhecida: {var}")
+
+            pyomo_name = VAR_MAP[var]
+
+            # variáveis com 1 índice (ex: GERH(i))
+            if idx2 is None:
+                return f"model.{pyomo_name}[{idx1},t]"
+
+            # variáveis com 2 índices (ex: INT(i,j))
+            idx2 = int(idx2)
+            return f"model.{pyomo_name}[({idx1},{idx2}),t]"
+
+        expr = pattern.sub(repl, expr_str)
+        return eval(expr)
+
+    model.re = pyo.ConstraintList()
+
+    for cod, r in constraints.items():
+
+        cname = f"RE_{cod}"
+        model.add_component(cname, pyo.ConstraintList())
+        re_ele = getattr(model, cname)
+
+        expr_str = r["EXPR"]
+
+        for lim in r["LIM"]:
+            for t in model.T:
+                try:
+                    if lim["DATA_I"] <= t <= lim["DATA_F"]:
+
+                        expr = parse_expr(expr_str, model, t)
+
+                        if add_slack:
+                            key = (cod, t, lim["DATA_I"], lim["DATA_F"])
+                            model.slack_index.add(key)
+
+                            re_ele.add(
+                                (
+                                    lim["LINF"],
+                                    expr + model.slack_pos[key] - model.slack_neg[key],
+                                    lim["LSUP"],
+                                )
+                            )
+                        else:
+                            re_ele.add(
+                                (
+                                    lim["LINF"],
+                                    expr,
+                                    lim["LSUP"],
+                                )
+                            )
+
+                except TypeError as e:
+                    print("Erro na restrição:", cod)
+                    print("DATA_I:", lim["DATA_I"], type(lim["DATA_I"]))
+                    print("DATA_F:", lim["DATA_F"], type(lim["DATA_F"]))
+                    print("t:", t, type(t))
+                    raise e
+
     return model
 
 def create_slacks(model):
@@ -412,6 +487,10 @@ def build(sist, add_slack=False):
     # Adicionando restricoes hidraulicas
     if sist["config"]["HABILITA_RES_HIDRO"]:
         model = create_hydro_constraints(model,sist["hidr_res"],add_slack)
+    
+    # Adicionando restricoes eletricas
+    if sist["config"]["HABILITA_RES_ELETR"]:
+        model = create_electrical_constraints(model,sist["elec_res"],add_slack)
 
     model = create_objective(model,add_slack) 
 

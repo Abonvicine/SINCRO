@@ -1,1989 +1,239 @@
-21:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 55.0
-    LSUP: 190.0
-  ELEM:
-    FH:
-      21:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-25:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 13.0
-    LSUP: 99999
-  ELEM:
-    FH:
-      10:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-41:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 42.0
-    LSUP: 99999
-  ELEM:
-    FH:
-      49:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-43:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 16.0
-    LSUP: 99999
-  ELEM:
-    FH:
-      47:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-45:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 14.0
-    LSUP: 99999
-  ELEM:
-    FH:
-      50:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-47:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 14.0
-    LSUP: 99999
-  ELEM:
-    FH:
-      51:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-49:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 16.0
-    LSUP: 99999
-  ELEM:
-    FH:
-      52:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-51:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 80.0
-    LSUP: 99999
-  ELEM:
-    FH:
-      61:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-53:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 80.0
-    LSUP: 99999
-  ELEM:
-    FH:
-      62:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-55:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 80.0
-    LSUP: 99999
-  ELEM:
-    FH:
-      63:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-61:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 80.0
-    LSUP: 99999
-  ELEM:
-    FH:
-      30:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-63:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 8.0
-    LSUP: 99999
-  ELEM:
-    FH:
-      20:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-67:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 0
-    LSUP: 464.0
-  ELEM:
-    FH:
-      7:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-70:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 70.0
-    LSUP: 99999
-  ELEM:
-    FH:
-      129:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-101:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 35.0
-    LSUP: 99999
-  ELEM:
-    FH:
-      262:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-121:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 100.0
-    LSUP: 99999
-  ELEM:
-    FH:
-      261:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-141:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 660.0
-    LSUP: 99999
-  ELEM:
-    FH:
-      178:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-143:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 560.0
-    LSUP: 99999
-  ELEM:
-    FH:
-      175:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-145:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 130.0
-    LSUP: 99999
-  ELEM:
-    FH:
-      169:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-147:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 180.0
-    LSUP: 99999
-  - DATA_I: 2026-02-16 16:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 360.0
-    LSUP: 99999
-  - DATA_I: 2026-02-16 22:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 180.0
-    LSUP: 99999
-  - DATA_I: 2026-02-18 16:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 360.0
-    LSUP: 99999
-  - DATA_I: 2026-02-18 22:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 180.0
-    LSUP: 99999
-  - DATA_I: 2026-02-19 16:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 360.0
-    LSUP: 99999
-  - DATA_I: 2026-02-19 22:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 180.0
-    LSUP: 99999
-  - DATA_I: 2026-02-20 16:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 360.0
-    LSUP: 99999
-  - DATA_I: 2026-02-20 22:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 180.0
-    LSUP: 99999
-  ELEM:
-    FH:
-      172:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-149:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 98.0
-    LSUP: 99999
-  ELEM:
-    FH:
-      190:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-181:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 45.0
-    LSUP: 99999
-  ELEM:
-    FH:
-      29:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-221:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 40.0
-    LSUP: 99999
-  ELEM:
-    FH:
-      111:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-223:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
+RE_401:
+  DESCRICAO: Geração do Madeira
+  TIPO: LIMITE
+  INTERVALO: PERIODO
+  VI: 0
+  EXPR: GERH(285) + GERH(287)
+  LIM: 
+  - DATA_I: 2026-01-01 00:00:00
+    DATA_F: 2026-01-31 23:00:00
     LINF: 0.0
-    LSUP: 0.0
-  ELEM:
-    FH:
-      112:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-225:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 75.0
-    LSUP: 99999
-  ELEM:
-    FH:
-      113:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-226:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 15.1
-    LSUP: 99999
-  ELEM:
-    FH:
-      95:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-227:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 32.0
-    LSUP: 99999
-  ELEM:
-    FH:
-      114:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-241:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 1165.0
-    LSUP: 99999
-  ELEM:
-    FH:
-      275:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-243:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 40.0
-    LSUP: 99999
-  ELEM:
-    FH:
-      279:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-245:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 50.0
-    LSUP: 99999
-  ELEM:
-    FH:
-      277:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-261:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 45.0
-    LSUP: 99999
-  ELEM:
-    FH:
-      89:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-271:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 80.0
-    LSUP: 99999
-  ELEM:
-    FH:
-      26:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-280:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 20.0
-    LSUP: 99999
-  ELEM:
-    FH:
-      48:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-281:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 32.0
-    LSUP: 99999
-  ELEM:
-    FH:
-      241:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-283:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
+    LSUP: 7418
+
+RE_403:
+  DESCRICAO: RNE - Recebimento Nordeste
+  TIPO: LIMITE
+  INTERVALO: PERIODO
+  VI: 0
+  EXPR: INT(1,3) + INT(11,3)
+  LIM: 
+  - DATA_I: 2026-01-01 00:00:00
+    DATA_F: 2026-01-31 23:00:00
+    LINF: 0.0
+    LSUP: 11000
+
+RE_405:
+  DESCRICAO: FNS
+  TIPO: LIMITE
+  INTERVALO: PERIODO
+  VI: 0
+  EXPR: GERH(257) + GERH(261) + INT(11,1)
+  LIM: 
+  - DATA_I: 2026-01-01 00:00:00
+    DATA_F: 2026-01-31 23:00:00
+    LINF: 0.0
+    LSUP: 5400
+
+RE_409:
+  DESCRICAO: FNESE
+  TIPO: LIMITE
+  INTERVALO: PERIODO
+  VI: 0
+  EXPR: INT(3,1)
+  LIM: 
+  - DATA_I: 2026-01-01 00:00:00
+    DATA_F: 2026-01-31 23:00:00
+    LINF: 0.0
+    LSUP: 5500
+
+RE_413:
+  DESCRICAO: FNNE
+  TIPO: LIMITE
+  INTERVALO: PERIODO
+  VI: 0
+  EXPR: INT(11,3)
+  LIM: 
+  - DATA_I: 2026-01-01 00:00:00
+    DATA_F: 2026-01-31 23:00:00
+    LINF: 0.0
+    LSUP: 7800
+
+RE_415:
+  DESCRICAO: FNEN
+  TIPO: LIMITE
+  INTERVALO: PERIODO
+  VI: 0
+  EXPR: INT(11,3)
+  LIM: 
+  - DATA_I: 2026-01-01 00:00:00
+    DATA_F: 2026-01-31 23:00:00
+    LINF: 0.0
+    LSUP: 6800
+
+RE_417:
+  DESCRICAO: EXPNE
+  TIPO: LIMITE
+  INTERVALO: PERIODO
+  VI: 0
+  EXPR: INT(3,1) + INT(3,11)
+  LIM: 
+  - DATA_I: 2026-01-01 00:00:00
+    DATA_F: 2026-01-31 23:00:00
+    LINF: 0.0
+    LSUP: 14700
+
+RE_419:
+  DESCRICAO: FMCCO
+  TIPO: LIMITE
+  INTERVALO: PERIODO
+  VI: 0
+  EXPR: INT(1,11)
+  LIM: 
+  - DATA_I: 2026-01-01 00:00:00
+    DATA_F: 2026-01-31 23:00:00
+    LINF: 0.0
+    LSUP: 5000
+
+RE_421:
+  DESCRICAO: IMP + RNE
+  TIPO: LIMITE
+  INTERVALO: PERIODO
+  VI: 0
+  EXPR: INT(1,3) + INT(1,11) + INT(11,3)
+  LIM: 
+  - DATA_I: 2026-01-01 00:00:00
+    DATA_F: 2026-01-31 23:00:00
     LINF: 0.0
     LSUP: 99999
-  ELEM:
-    FH:
-      189:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-655:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 0
-    LSUP: 11000.0
-  ELEM:
-    FH:
-      288:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-823:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
+
+RE_425:
+  DESCRICAO: IMP/SE
+  TIPO: LIMITE
+  INTERVALO: PERIODO
+  VI: 0
+  EXPR: INT(11,1)
+  LIM: 
+  - DATA_I: 2026-01-01 00:00:00
+    DATA_F: 2026-01-31 23:00:00
     LINF: 0.0
-    LSUP: 0.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI: {}
-    FE:
-      701:
-        FATOR: 1.0
-      711:
-        FATOR: -1.0
-    FR: {}
-    FC: {}
-824:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 0.0
-    LSUP: 0.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI: {}
-    FE:
-      702:
-        FATOR: 1.0
-      712:
-        FATOR: -1.0
-    FR: {}
-    FC: {}
-825:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 0.0
-    LSUP: 0.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI: {}
-    FE:
-      721:
-        FATOR: 1.0
-      731:
-        FATOR: -1.0
-    FR: {}
-    FC: {}
-826:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 0.0
-    LSUP: 0.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI: {}
-    FE:
-      722:
-        FATOR: 1.0
-      732:
-        FATOR: -1.0
-    FR: {}
-    FC: {}
-829:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 0.0
-    LSUP: 0.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI: {}
-    FE:
-      601:
-        FATOR: 1.0
-      611:
-        FATOR: -1.0
-    FR: {}
-    FC: {}
-830:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 0.0
-    LSUP: 0.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI: {}
-    FE:
-      602:
-        FATOR: 1.0
-      612:
-        FATOR: -1.0
-    FR: {}
-    FC: {}
-831:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 0.0
-    LSUP: 0.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI: {}
-    FE:
-      621:
-        FATOR: 1.0
-      631:
-        FATOR: -1.0
-    FR: {}
-    FC: {}
-832:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 0.0
-    LSUP: 0.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI: {}
-    FE:
-      622:
-        FATOR: 1.0
-      632:
-        FATOR: -1.0
-    FR: {}
-    FC: {}
-841:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 0.0
-    LSUP: 0.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI: {}
-    FE:
-      701:
-        FATOR: 1.0
-      702:
-        FATOR: -1.0
-    FR: {}
-    FC: {}
-842:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 0.0
-    LSUP: 0.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI: {}
-    FE:
-      601:
-        FATOR: 1.0
-      602:
-        FATOR: -1.0
-    FR: {}
-    FC: {}
-850:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 630.0
     LSUP: 99999
-  ELEM:
-    FH:
-      34:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-851:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 1550.0
+
+RE_427:
+  DESCRICAO: EXPN
+  TIPO: LIMITE
+  INTERVALO: PERIODO
+  VI: 0
+  EXPR: INT(11,3) + INT(11,1)
+  LIM: 
+  - DATA_I: 2026-01-01 00:00:00
+    DATA_F: 2026-01-31 23:00:00
+    LINF: 0.0
+    LSUP: 8000
+
+RE_429:
+  DESCRICAO: FNS + FNESE
+  TIPO: LIMITE
+  INTERVALO: PERIODO
+  VI: 0
+  EXPR: GERH(257) + GERH(261) + INT(11,1) + INT(3,1) 
+  LIM: 
+  - DATA_I: 2026-01-01 00:00:00
+    DATA_F: 2026-01-31 23:00:00
+    LINF: 0.0
+    LSUP: 7800
+  
+RE_431:
+  DESCRICAO: FSENE
+  TIPO: LIMITE
+  INTERVALO: PERIODO
+  VI: 0
+  EXPR: GERH(257) + GERH(261) + INT(11,1) + INT(3,1) 
+  LIM: 
+  - DATA_I: 2026-01-01 00:00:00
+    DATA_F: 2026-01-31 23:00:00
+    LINF: 0.0
+    LSUP: 6000
+
+RE_433:
+  DESCRICAO: RSECO
+  TIPO: LIMITE
+  INTERVALO: PERIODO
+  VI: 0
+  EXPR: INT(11,1) - INT(1,3)
+  LIM: 
+  - DATA_I: 2026-01-01 00:00:00
+    DATA_F: 2026-01-31 23:00:00
+    LINF: 0.0
     LSUP: 99999
-  ELEM:
-    FH:
-      275:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-861:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 99999.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC:
-      9:
-        FATOR: 1.0
-862:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 99999.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC:
-      10:
-        FATOR: 1.0
-901:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 11000.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI:
-      FC>NE:
-        FATOR: 1.0
-      NE>FC:
-        FATOR: -1.0
-      SE>NE:
-        FATOR: 1.0
-      NE>SE:
-        FATOR: -1.0
-    FE: {}
-    FR: {}
-    FC: {}
-902:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 14700.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI:
-      NE>FC:
-        FATOR: 1.0
-      FC>NE:
-        FATOR: -1.0
-      NE>SE:
-        FATOR: 1.0
-      SE>NE:
-        FATOR: -1.0
-    FE: {}
-    FR: {}
-    FC: {}
-905:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 0
-    LSUP: 8000.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI:
-      N>FC:
-        FATOR: 1.0
-      FC>N:
-        FATOR: -1.0
-    FE: {}
-    FR: {}
-    FC: {}
-907:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 99999.0
-  ELEM:
-    FH:
-      257:
-        CMAQ: 0
-        FATOR: 1.0
-      261:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI:
-      FC>SE:
-        FATOR: 1.0
-      SE>FC:
-        FATOR: -1.0
-    FE: {}
-    FR: {}
-    FC: {}
-910:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 99999.0
-  ELEM:
-    FH:
-      66:
-        CMAQ: 2
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-911:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 99999.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI:
-      IV>SE:
-        FATOR: 1.0
-      SE>IV:
-        FATOR: -1.0
-    FE: {}
-    FR: {}
-    FC: {}
-912:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 99999.0
-  ELEM:
-    FH:
-      66:
-        CMAQ: 0
-        FATOR: 1.0
-      287:
-        CMAQ: 0
-        FATOR: 1.0
-      285:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE:
-      601:
-        FATOR: 1.0
-      602:
-        FATOR: 1.0
-      621:
-        FATOR: -1.0
-      622:
-        FATOR: -1.0
-      701:
-        FATOR: 1.0
-      702:
-        FATOR: 1.0
-      721:
-        FATOR: -1.0
-      722:
-        FATOR: -1.0
-    FR: {}
-    FC:
-      5:
-        FATOR: -1.0
-      6:
-        FATOR: -1.0
-914:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 313.0
-    LSUP: 2349.0
-  - DATA_I: 2026-02-19 17:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: 313.0
-    LSUP: 3132.0
-  ELEM:
-    FH:
-      66:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC:
-      5:
-        FATOR: -1.0
-917:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 99999.0
-  ELEM:
-    FH:
-      251:
-        CMAQ: 0
-        FATOR: -1.0
-      252:
-        CMAQ: 0
-        FATOR: -1.0
-      253:
-        CMAQ: 0
-        FATOR: -1.0
-      261:
-        CMAQ: 0
-        FATOR: -1.0
-      257:
-        CMAQ: 0
-        FATOR: -1.0
-    FT: {}
-    FI:
-      FC>SE:
-        FATOR: -1.0
-      SE>FC:
-        FATOR: 1.0
-      SE>NE:
-        FATOR: 1.0
-      NE>SE:
-        FATOR: -1.0
-    FE: {}
-    FR: {}
-    FC: {}
-918:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 99999.0
-  ELEM:
-    FH:
-      251:
-        CMAQ: 0
-        FATOR: 1.0
-      252:
-        CMAQ: 0
-        FATOR: 1.0
-      253:
-        CMAQ: 0
-        FATOR: 1.0
-      261:
-        CMAQ: 0
-        FATOR: 1.0
-      257:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI:
-      FC>SE:
-        FATOR: 1.0
-      SE>FC:
-        FATOR: -1.0
-      SE>NE:
-        FATOR: -1.0
-      NE>SE:
-        FATOR: 1.0
-    FE: {}
-    FR: {}
-    FC: {}
-934:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 99999.0
-  ELEM:
-    FH:
-      169:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR:
-      175:
-        FATOR: 1.0
-      157:
-        FATOR: 1.0
-      208:
-        FATOR: 1.0
-      216:
-        FATOR: 1.0
-      217:
-        FATOR: 1.0
-      155:
-        FATOR: 1.0
-      215:
-        FATOR: 1.0
-    FC: {}
-936:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 99999.0
-  ELEM:
-    FH:
-      251:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-938:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 99999.0
-  ELEM:
-    FH:
-      119:
-        CMAQ: 0
-        FATOR: 1.0
-    FT:
-      110:
-        FATOR: 1.0
-      97:
-        FATOR: 1.0
-      48:
-        FATOR: 1.0
-      1:
-        FATOR: 1.0
-      13:
-        FATOR: 1.0
-      211:
-        FATOR: 1.0
-      47:
-        FATOR: 1.0
-      60:
-        FATOR: 1.0
-      62:
-        FATOR: 1.0
-      383:
-        FATOR: 1.0
-      90:
-        FATOR: 1.0
-      86:
-        FATOR: 1.0
-      137:
-        FATOR: 1.0
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-939:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 99999.0
-  ELEM:
-    FH:
-      119:
-        CMAQ: 0
-        FATOR: 1.0
-    FT:
-      110:
-        FATOR: 1.0
-      97:
-        FATOR: 1.0
-      48:
-        FATOR: 1.0
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-940:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 99999.0
-  ELEM:
-    FH: {}
-    FT:
-      1:
-        FATOR: 1.0
-      13:
-        FATOR: 1.0
-      211:
-        FATOR: 1.0
-      47:
-        FATOR: 1.0
-      60:
-        FATOR: 1.0
-      62:
-        FATOR: 1.0
-      383:
-        FATOR: 1.0
-      90:
-        FATOR: 1.0
-      86:
-        FATOR: 1.0
-      137:
-        FATOR: 1.0
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
-941:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 7800.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI:
-      NE>FC:
-        FATOR: -1.0
-      FC>NE:
-        FATOR: 1.0
-    FE: {}
-    FR: {}
-    FC: {}
-942:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 8000.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI: {}
-    FE:
-      601:
-        FATOR: 1.0
-      602:
-        FATOR: 1.0
-      621:
-        FATOR: -1.0
-      622:
-        FATOR: -1.0
-      701:
-        FATOR: 1.0
-      702:
-        FATOR: 1.0
-      721:
-        FATOR: -1.0
-      722:
-        FATOR: -1.0
-    FR: {}
-    FC: {}
-946:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 5000.0
-  ELEM:
-    FH:
-      277:
-        CMAQ: 0
-        FATOR: 1.0
-      286:
-        CMAQ: 0
-        FATOR: 1.0
-      284:
-        CMAQ: 0
-        FATOR: 1.0
-      204:
-        CMAQ: 0
-        FATOR: 1.0
-      280:
-        CMAQ: 0
-        FATOR: 1.0
-      288:
-        CMAQ: 0
-        FATOR: 1.0
-    FT:
-      203:
-        FATOR: 1.0
-      140:
-        FATOR: 1.0
-      201:
-        FATOR: 1.0
-      207:
-        FATOR: 1.0
-      204:
-        FATOR: 1.0
-      205:
-        FATOR: 1.0
-      209:
-        FATOR: 1.0
-    FI: {}
-    FE:
-      601:
-        FATOR: -1.0
-      602:
-        FATOR: -1.0
-      621:
-        FATOR: 1.0
-      622:
-        FATOR: 1.0
-      701:
-        FATOR: -1.0
-      702:
-        FATOR: -1.0
-      721:
-        FATOR: 1.0
-      722:
-        FATOR: 1.0
-    FR: {}
-    FC:
-      1:
-        FATOR: -1.0
-      2:
-        FATOR: -1.0
-957:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 99999.0
-  ELEM:
-    FH:
-      257:
-        CMAQ: 0
-        FATOR: 1.0
-      261:
-        CMAQ: 0
-        FATOR: 1.0
-      66:
-        CMAQ: 0
-        FATOR: 1.0
-      287:
-        CMAQ: 0
-        FATOR: 1.0
-      285:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI:
-      FC>SE:
-        FATOR: 1.0
-      SE>FC:
-        FATOR: -1.0
-      NE>SE:
-        FATOR: 1.0
-      SE>NE:
-        FATOR: -1.0
-      IV>SE:
-        FATOR: 1.0
-      SE>IV:
-        FATOR: -1.0
-    FE:
-      601:
-        FATOR: 1.0
-      602:
-        FATOR: 1.0
-      621:
-        FATOR: -1.0
-      622:
-        FATOR: -1.0
-      701:
-        FATOR: 1.0
-      702:
-        FATOR: 1.0
-      721:
-        FATOR: -1.0
-      722:
-        FATOR: -1.0
-    FR: {}
-    FC:
-      5:
-        FATOR: -1.0
-      6:
-        FATOR: -1.0
-958:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 6300.0
-  ELEM:
-    FH:
-      285:
-        CMAQ: 0
-        FATOR: 1.0
-      287:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC:
-      6:
-        FATOR: -1.0
-959:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 99999.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI:
-      IV>S:
-        FATOR: 1.0
-      S>IV:
-        FATOR: -1.0
-    FE: {}
-    FR: {}
-    FC: {}
-960:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 4200.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI: {}
-    FE:
-      601:
-        FATOR: -1.0
-      602:
-        FATOR: -1.0
-      621:
-        FATOR: 1.0
-      622:
-        FATOR: 1.0
-      701:
-        FATOR: -1.0
-      702:
-        FATOR: -1.0
-      721:
-        FATOR: 1.0
-      722:
-        FATOR: 1.0
-    FR: {}
-    FC: {}
-961:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 6000.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI:
-      SE>NE:
-        FATOR: 1.0
-      NE>SE:
-        FATOR: -1.0
-    FE: {}
-    FR: {}
-    FC: {}
-962:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 5000.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI:
-      SE>FC:
-        FATOR: 1.0
-      FC>SE:
-        FATOR: -1.0
-    FE: {}
-    FR: {}
-    FC: {}
-964:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 99999.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI:
-      SE>FC:
-        FATOR: -1.0
-      FC>SE:
-        FATOR: 1.0
-    FE: {}
-    FR: {}
-    FC: {}
-967:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 99999.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI: {}
-    FE: {}
-    FR:
-      198:
-        FATOR: 1.0
-      259:
-        FATOR: 1.0
-      361:
-        FATOR: 1.0
-      319:
-        FATOR: 1.0
-      710:
-        FATOR: 1.0
-      318:
-        FATOR: 1.0
-      352:
-        FATOR: 1.0
-      689:
-        FATOR: 1.0
-      296:
-        FATOR: 1.0
-      287:
-        FATOR: 1.0
-      258:
-        FATOR: 1.0
-      289:
-        FATOR: 1.0
-      353:
-        FATOR: 1.0
-      354:
-        FATOR: 1.0
-      362:
-        FATOR: 1.0
-      520:
-        FATOR: 1.0
-      196:
-        FATOR: 1.0
-      119:
-        FATOR: 1.0
-      128:
-        FATOR: 1.0
-      195:
-        FATOR: 1.0
-      266:
-        FATOR: 1.0
-      127:
-        FATOR: 1.0
-      188:
-        FATOR: 1.0
-      263:
-        FATOR: 1.0
-      192:
-        FATOR: 1.0
-      256:
-        FATOR: 1.0
-      197:
-        FATOR: 1.0
-      264:
-        FATOR: 1.0
-      841:
-        FATOR: 1.0
-      357:
-        FATOR: 1.0
-      358:
-        FATOR: 1.0
-      329:
-        FATOR: 1.0
-      328:
-        FATOR: 1.0
-      130:
-        FATOR: 1.0
-      284:
-        FATOR: 1.0
-      39:
-        FATOR: 1.0
-      193:
-        FATOR: 1.0
-      255:
-        FATOR: 1.0
-      939:
-        FATOR: 1.0
-    FC:
-      9:
-        FATOR: 1.0
-969:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 99999.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI: {}
-    FE: {}
-    FR:
-      296:
-        FATOR: 1.0
-      287:
-        FATOR: 1.0
-      258:
-        FATOR: 1.0
-      289:
-        FATOR: 1.0
-      196:
-        FATOR: 1.0
-      119:
-        FATOR: 1.0
-      128:
-        FATOR: 1.0
-      195:
-        FATOR: 1.0
-      266:
-        FATOR: 1.0
-      127:
-        FATOR: 1.0
-      188:
-        FATOR: 1.0
-      263:
-        FATOR: 1.0
-      256:
-        FATOR: 1.0
-      197:
-        FATOR: 1.0
-      264:
-        FATOR: 1.0
-      198:
-        FATOR: 1.0
-      192:
-        FATOR: 1.0
-      193:
-        FATOR: 1.0
-      255:
-        FATOR: 1.0
-      939:
-        FATOR: 1.0
-    FC: {}
-974:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 99999.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI:
-      N>FC:
-        FATOR: -1.0
-      FC>N:
-        FATOR: 1.0
-    FE: {}
-    FR: {}
-    FC: {}
-977:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 99999.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI:
-      NE>FC:
-        FATOR: 1.0
-      FC>NE:
-        FATOR: -1.0
-    FE: {}
-    FR: {}
-    FC: {}
-979:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 99999.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI: {}
-    FE:
-      701:
-        FATOR: 1.0
-      702:
-        FATOR: 1.0
-      721:
-        FATOR: -1.0
-      722:
-        FATOR: -1.0
-    FR: {}
-    FC: {}
-980:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 99999.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI: {}
-    FE:
-      601:
-        FATOR: 1.0
-      602:
-        FATOR: 1.0
-      621:
-        FATOR: -1.0
-      622:
-        FATOR: -1.0
-    FR: {}
-    FC: {}
-981:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 99999.0
-  ELEM:
-    FH:
-      257:
-        CMAQ: 0
-        FATOR: 1.0
-      261:
-        CMAQ: 0
-        FATOR: 1.0
-    FT: {}
-    FI:
-      FC>SE:
-        FATOR: 1.0
-      SE>FC:
-        FATOR: -1.0
-      NE>SE:
-        FATOR: 1.0
-      SE>NE:
-        FATOR: -1.0
-    FE: {}
-    FR: {}
-    FC: {}
-982:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 99999.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI:
-      NE>SE:
-        FATOR: 1.0
-      SE>NE:
-        FATOR: -1.0
-    FE: {}
-    FR: {}
-    FC: {}
-986:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 99999.0
-  ELEM:
-    FH: {}
-    FT: {}
-    FI:
-      S>IV:
-        FATOR: 1.0
-      IV>S:
-        FATOR: -1.0
-    FE: {}
-    FR: {}
-    FC: {}
-990:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 5000.0
-  ELEM:
-    FH:
-      267:
-        CMAQ: 0
-        FATOR: 1.0
-      272:
-        CMAQ: 0
-        FATOR: 1.0
-      275:
-        CMAQ: 0
-        FATOR: 1.0
-      314:
-        CMAQ: 0
-        FATOR: 1.0
-    FT:
-      21:
-        FATOR: 1.0
-      36:
-        FATOR: 1.0
-      46:
-        FATOR: 1.0
-      70:
-        FATOR: 1.0
-      73:
-        FATOR: 1.0
-      116:
-        FATOR: 1.0
-      176:
-        FATOR: 1.0
-      212:
-        FATOR: 1.0
-      239:
-        FATOR: 1.0
-    FI:
-      FC>N:
-        FATOR: 1.0
-      N>FC:
-        FATOR: -1.0
-    FE: {}
-    FR:
-      340:
-        FATOR: 1.0
-      341:
-        FATOR: 1.0
-      336:
-        FATOR: 1.0
-      337:
-        FATOR: 1.0
-      356:
-        FATOR: 1.0
-      357:
-        FATOR: 1.0
-      155:
-        FATOR: 1.0
-      174:
-        FATOR: 1.0
-      201:
-        FATOR: 1.0
-      208:
-        FATOR: 1.0
-      152:
-        FATOR: 1.0
-    FC:
-      4:
-        FATOR: -1.0
-      1:
-        FATOR: 1.0
-      2:
-        FATOR: 1.0
-997:
-  DESCRICAO: ''
-  LIM:
-  - DATA_I: 2026-02-14 00:00:00
-    DATA_F: 2026-02-21 00:00:00
-    LINF: -99999.0
-    LSUP: 99999.0
-  ELEM:
-    FH:
-      288:
-        CMAQ: 0
-        FATOR: 0.25
-      275:
-        CMAQ: 0
-        FATOR: 0.211
-      267:
-        CMAQ: 0
-        FATOR: 0.276
-    FT: {}
-    FI: {}
-    FE: {}
-    FR: {}
-    FC: {}
+
+RE_437:
+  DESCRICAO: FSUL
+  TIPO: LIMITE
+  INTERVALO: PERIODO
+  VI: 0
+  EXPR: INT(12,2)
+  LIM: 
+  - DATA_I: 2026-01-01 00:00:00
+    DATA_F: 2026-01-31 23:00:00
+    LINF: 0.0
+    LSUP: 7000
+
+RE_439:
+  DESCRICAO: RSUL
+  TIPO: LIMITE
+  INTERVALO: PERIODO
+  VI: 0
+  EXPR: INT(12,2)
+  LIM: 
+  - DATA_I: 2026-01-01 00:00:00
+    DATA_F: 2026-01-31 23:00:00
+    LINF: 0.0
+    LSUP: 12000
+
+RE_441:
+  DESCRICAO: RSE
+  TIPO: LIMITE
+  INTERVALO: PERIODO
+  VI: 0
+  EXPR: INT(12,1)
+  LIM: 
+  - DATA_I: 2026-01-01 00:00:00
+    DATA_F: 2026-01-31 23:00:00
+    LINF: 0.0
+    LSUP: 10400
+
+RE_443:
+  DESCRICAO: -RSE
+  TIPO: LIMITE
+  INTERVALO: PERIODO
+  VI: 0
+  EXPR: INT(1,12)
+  LIM: 
+  - DATA_I: 2026-01-01 00:00:00
+    DATA_F: 2026-01-31 23:00:00
+    LINF: 0.0
+    LSUP: 7600
+
+RE_445:
+  DESCRICAO: FETXG + FTRXG
+  TIPO: LIMITE
+  INTERVALO: PERIODO
+  VI: 0
+  EXPR: INT(1,4)
+  LIM: 
+  - DATA_I: 2026-01-01 00:00:00
+    DATA_F: 2026-01-31 23:00:00
+    LINF: 0.0
+    LSUP: 4200
+
+RE_446:
+  DESCRICAO: FXGET + FXGTR
+  TIPO: LIMITE
+  INTERVALO: PERIODO
+  VI: 0
+  EXPR: INT(4,1)
+  LIM: 
+  - DATA_I: 2026-01-01 00:00:00
+    DATA_F: 2026-01-31 23:00:00
+    LINF: 0.0
+    LSUP: 8000
