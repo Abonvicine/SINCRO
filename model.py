@@ -100,7 +100,8 @@ def create_params(model, sist):
     jusmed = {cod:data["CFUGAMED"] for cod, data in sist["uhe"].items() if cod in list(sist["uhe_init"].keys())}      
     prod = {cod:data["PROD_ESP"] for cod, data in sist["uhe"].items() if cod in list(sist["uhe_init"].keys())}   
     v_util = {cod:(data["VUTIL"]/100)*(sist["uhe"][cod]["VOLMAX"]-sist["uhe"][cod]["VOLMIN"]) for cod, data in sist["uhe_init"].items()}
-
+    v_meta = {cod:(data["VMETA"]/100)*(sist["uhe"][cod]["VOLMAX"]-sist["uhe"][cod]["VOLMIN"]) for cod, data in sist["uhe_init"].items()}
+    
     # conjuntos de desvios, jusantes e montantes
     uhe_desv = {cod:[] for cod in list(sist["uhe"].keys()) if cod in list(sist["uhe_init"].keys())}
     uhe_mont = {cod:[] for cod in list(sist["uhe"].keys()) if cod in list(sist["uhe_init"].keys())}
@@ -153,6 +154,7 @@ def create_params(model, sist):
     model.jusmed = pyo.Param(model.uhe,initialize = jusmed ,domain=pyo.Reals)
     model.prod = pyo.Param(model.uhe,initialize = prod, domain = pyo.NonNegativeReals)
     model.v_util = pyo.Param(model.uhe,initialize = v_util, domain = pyo.NonNegativeReals)
+    model.v_meta = pyo.Param(model.uhe,initialize = v_meta, domain = pyo.NonNegativeReals)
     model.uhe_mont = pyo.Param(model.uhe, initialize = uhe_mont, domain=pyo.Any, default=[])
     model.uhe_just = pyo.Param(model.uhe, initialize = uhe_just, domain=pyo.Any, default=[])
     model.uhe_desv = pyo.Param(model.uhe, initialize = uhe_desv, domain=pyo.Any, default=[])
@@ -243,7 +245,7 @@ def create_physical_constraints(model):
         else:
             return m.v[i,t] == m.v[i,t-timedelta(hours=1)] + delta_vol
     model.hydro_bal = pyo.Constraint(model.uhe, model.T, rule=hydro_bal_rule)
-
+    
     def interc_net_rule(m,s,t):
         exportation = sum(m.itc[(x,y),t] for x, y in m.flux if x == s)
         importation = sum(m.itc[(x,y),t] for x, y in m.flux if y == s)
@@ -289,6 +291,11 @@ def create_operative_constraints(model):
         return pyo.inequality(m.volmin[uhe], m.v[uhe, t], m.volmax[uhe])
     model.vol_limits = pyo.Constraint(model.uhe, model.T, rule=vol_limits_rule)
     
+    #Restrição de meta de volume
+    def hydro_target_rule(m,uhe):
+        return m.v[uhe,m.T.last()] >= m.v_meta[uhe]
+    model.hydro_target = pyo.Constraint(model.uhe, rule=hydro_target_rule)
+
     # Limites de turbinamento (baseado nas curvas QEF)
     def q_limits_rule(m, uhe, i, t):
         # Qmin é o primeiro ponto da curva, Qmax é o último
