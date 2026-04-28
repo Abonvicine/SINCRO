@@ -134,9 +134,9 @@ def create_params(model, sist):
         tviag[(int(a),int(b))] = int(j)
 
     #parametros das UTE
-    cvu = {cod:data["CUSTO"] for cod, data in sist["ute_init"].items()}
+    cvu = {cod:data["CVU"] for cod, data in sist["ute"].items() if cod in list(sist["ute_init"].keys())}
     disp = {cod:(data["POT"]*data["FCMAX"]/100) for cod, data in sist["ute"].items() if cod in list(sist["ute_init"].keys())}
-    inflex = {cod:data["INIT"] for cod, data in sist["ute_init"].items() if cod in list(sist["ute_init"].keys())} 
+    inflex = {cod:data["GTMIN"] for cod, data in sist["ute_init"].items() if cod in list(sist["ute_init"].keys())} 
 
     model.afl = pyo.Param(model.uhe,model.T, initialize = afl, domain=pyo.NonNegativeReals,default=0.0)
     model.qd_ant = pyo.Param(model.uhe,model.T_ant, initialize = qd_ant, domain=pyo.NonNegativeReals,default=0.0)
