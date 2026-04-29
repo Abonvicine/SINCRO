@@ -151,25 +151,24 @@ def report(m, outpath = "./Saidas"):
             interc = pyo.value(m.itc_net[s,t])
             deficit = pyo.value(m.df[s,t])
             ren = pyo.value(m.ren_tot[s,t])
-            curtail = pyo.value(m.cut_tot[s,t])
+            curtail = pyo.value(m.ren_max_tot[s,t]) - ren
             demanda = pyo.value(m.demanda[s,t])
-
-            demanda_liq = demanda - (ren - curtail)
+            demanda_liq = demanda - ren
 
             cmo = m.dual[m.power_bal[s,t]] if hasattr(m, "dual") else None
 
             rows.append({
                 "submercado": s,
                 "hora": t,
+                "cmo": cmo,
                 "gh": gh,
                 "gt": gt,
                 "ren": ren,
-                "curtail": curtail,
                 "interc_net": interc,
                 "deficit": deficit,
                 "demanda": demanda,
-                "demanda_liq": demanda_liq,
-                "cmo": cmo
+                "curtail": curtail,
+                "demanda_liq": demanda_liq 
             })
 
     df = pd.DataFrame(rows)
