@@ -124,9 +124,9 @@ print(f"Status da solução: {termination}")
 if termination == TerminationCondition.optimal:
     m.solutions.load_from(results)
     obj_value = m.obj()
-    print(f"Valor da função objetivo: {obj_value:.2f} R$")
+    print(f" Valor da função objetivo: {obj_value:.2f} R$")
     print("")
-    print("Processando relatórios de saida.")
+    print(" Processando relatórios de saida.")
     print("")
     read_data.report(m)
 else:
@@ -137,7 +137,7 @@ else:
 
     m = model.build(sist, add_slack=True)
     m.dual = Suffix(direction= Suffix.IMPORT)
-    print(" Resolvendo PL. ")
+    print(" Resolvendo PL relaxado. ")
     print("")
     results = opt.solve(m,tee=False,load_solutions=False)
     status = results.solver.status
@@ -161,7 +161,7 @@ else:
             file_handler.setFormatter(formatter)
             logger.addHandler(file_handler)
             for k in m.slack_index:
-                val = (pyo_var(m.slack_pos[k]) + pyo_var(m.slack_neg[k]))
+                val = (pyo_var(m.slack_pos[k]) - pyo_var(m.slack_neg[k]))
                 if abs(val) > 1e-4:
                     cod, t, di, df = k
                     logger.info(f"Restricao {cod} | {t} | violacao: {val:.2f}")

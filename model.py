@@ -188,12 +188,16 @@ def create_var(model,sist):
     for s in model.real:
         for r in model.unsi:
             for t in model.T:
-                if r in model.unsi_cut:
-                    model.ren[s,r,t].setub(model.gen_ren_max[s,r,t])
-                    model.ren[s,r,t].setlb(0.0)
+                if sist["config"]["HABILITA_UNSI"]:
+                    if r in model.unsi_cut:
+                        model.ren[s,r,t].setub(model.gen_ren_max[s,r,t])
+                        model.ren[s,r,t].setlb(0.0)
+                    else:
+                        model.ren[s,r,t].setub(model.gen_ren_max[s,r,t])
+                        model.ren[s,r,t].setlb(model.gen_ren_max[s,r,t])
                 else:
-                    model.ren[s,r,t].setub(model.gen_ren_max[s,r,t])
-                    model.ren[s,r,t].setlb(model.gen_ren_max[s,r,t]) 
+                    model.ren[s,r,t].setub(0.0)
+                    model.ren[s,r,t].setlb(0.0) 
 
     # aplicando limites para usinas de desvio
     for i in model.conj_uhe_desv:
@@ -289,8 +293,8 @@ def create_physical_constraints(model):
 
     def power_bal_rule(m,s,t):
             if s in m.real:
-                lhs = m.gh_sub[s,t] + m.gt_sub[s,t] + m.itc_net[s,t] + m.ren_tot[s,t] + m.df[s,t] 
-                rhs = m.demanda[s,t] + m.demand_bomb_tot[s,t]
+                lhs = m.gh_sub[s,t] + m.gt_sub[s,t] + m.itc_net[s,t] + m.ren_tot[s,t] + m.df[s,t] - m.demand_bomb_tot[s,t]
+                rhs = m.demanda[s,t] 
                 return  lhs == rhs
             else:
                 lhs = m.itc_net[s,t] 
@@ -308,7 +312,7 @@ def create_operative_constraints(model):
     
     #Restrição de meta de volume
     def hydro_target_rule(m,uhe):
-        return m.v[uhe,m.T.last()] >= m.v_meta[uhe]
+        return m.v[uhe,m.T.last()] >= m.v_meta[uhe] + m.volmin[uhe]
     model.hydro_target = pyo.Constraint(model.uhe, rule=hydro_target_rule)
 
     # Limites de turbinamento (baseado nas curvas QEF)
@@ -477,7 +481,7 @@ def create_objective(model,add_slack):
     model.cdef = pyo.Expression(rule=deficit_cost_rule)
 
     def pen_vert_rule(m):
-        return sum(m.s[uhe,t] for uhe in m.uhe for t in m.T)*(0.001/0.0036)
+        return sum(m.s[uhe,t] for uhe in m.uhe for t in m.T)*(0.000072)
     model.pen_vert = pyo.Expression(rule=pen_vert_rule)
     
     def pen_slack_rule(m):
