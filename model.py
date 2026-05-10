@@ -88,8 +88,19 @@ def create_params(model, sist):
                 gen_ren_max[(sub_mne[s],k,i["PER"].to_pydatetime())] = i[r['NOME']]
 
     # conjunto de usinas por submercado
-    uhe_sub = {sub: [i for i, data in sist["uhe"].items() if (data["SUB"] == sub) and i in (list(sist["uhe_init"].keys()))] for sub in model.real}
-    ute_sub = {sub: [i for i, data in sist["ute"].items() if (data["SUB"] == sub) and i in (list(sist["ute_init"].keys()))] for sub in model.real}
+    uhe_sub = {sub: [i for i, data in sist["uhe"].items() if (data["SUB"] == sub) and i in (list(sist["uhe_init"].keys()))] for sub in model.sub}
+    ute_sub = {sub: [i for i, data in sist["ute"].items() if (data["SUB"] == sub) and i in (list(sist["ute_init"].keys()))] for sub in model.sub}
+    # conjunto de máquina por submercado
+    
+    maq_sub = {s: [] for s in model.sub}
+    for cod, data in sist["uhe"].items():
+        if cod not in list(sist["uhe_init"].keys()):
+            continue
+        for i in range(1,6):
+            sub = data[f"SUB_MAQ{i}"]
+            # ignora grupos inexistentes
+            if data[f"SUB_MAQ{i}"] > 0:
+                maq_sub[sub].append((cod,i))
 
     #parametros das UHE
     volmax = {cod:data["VOLMAX"] for cod, data in sist["uhe"].items() if cod in list(sist["uhe_init"].keys())}
@@ -147,8 +158,9 @@ def create_params(model, sist):
     model.gen_ren_max = pyo.Param(model.real,model.unsi, model.T, initialize = gen_ren_max ,domain=pyo.NonNegativeReals,default=0.0)
     model.volmax = pyo.Param(model.uhe,initialize = volmax ,domain=pyo.NonNegativeReals)
     model.volmin = pyo.Param(model.uhe,initialize = volmin ,domain=pyo.NonNegativeReals)
-    model.uhe_sub = pyo.Param(model.real,initialize = uhe_sub ,domain=pyo.Any)
-    model.ute_sub = pyo.Param(model.real,initialize = ute_sub ,domain=pyo.Any)
+    model.uhe_sub = pyo.Param(model.sub,initialize = uhe_sub ,domain=pyo.Any, default=[])
+    model.maq_sub = pyo.Param(model.sub,initialize = maq_sub, domain=pyo.Any, default=[])
+    model.ute_sub = pyo.Param(model.sub,initialize = ute_sub ,domain=pyo.Any, default=[])
     model.maq = pyo.Param(model.uhe,model.len_vec,initialize = maq ,domain=pyo.Integers)
     model.qef = pyo.Param(model.uhe,model.len_vec,initialize = qef ,domain=pyo.NonNegativeReals)
     model.hef = pyo.Param(model.uhe,model.len_vec,initialize = hef, domain=pyo.NonNegativeReals)    
@@ -211,7 +223,7 @@ def create_var(model,sist):
             model.b[i,t].setlb(sist["bomb"][i]["QMIN"])
     
     def u_rule(m,uhe,t):
-        return sum(m.q_maq[uhe,i,t]*m.maq[uhe,i] for i in m.len_vec)
+        return sum(m.q_maq[uhe,i,t] * m.maq[uhe,i] for i in m.len_vec)
     model.u = pyo.Expression(model.uhe,model.T, rule = u_rule)
     
     def dfl_rule(m,uhe,t):
@@ -222,7 +234,7 @@ def create_var(model,sist):
     model.qd = pyo.Expression(model.uhe,model.T_ext,rule = dfl_rule)
 
     if sist["config"]["PROD_HIDR"] == "LINEARIZADA":
-        # DEFINIR ELEMENTOS LINEARES POR PARTES
+        
         def hmont_rule(m,i,t):
             return sum(m.pcv[i][x]*(m.v[i,t]**x) for x in range(0,5))
         model.hmont = pyo.Expression(model.uhe,model.T,rule = hmont_rule)
@@ -231,13 +243,17 @@ def create_var(model,sist):
             return m.prod[i]*(m.hmont[i,t] - m.jusmed[i])*m.u[i,t]
         model.gh = pyo.Expression(model.uhe, model.T, rule = gh_rule)
     else:
-        def prod_const_rule(m,i):
-            vi = m.v_util[i] + m.volmin[i]
-            return max(m.prod[i]*(sum(m.pcv[i][x]*(vi**x) for x in range(0,5)) - m.jusmed[i]),0)
+        def prod_const_rule(m,uhe):
+            vi = m.v_util[uhe] + m.volmin[uhe]
+            return max(m.prod[uhe]*(sum(m.pcv[uhe][x]*(vi**x) for x in range(0,5)) - m.jusmed[uhe]),0)
         model.prod_const = pyo.Expression(model.uhe,rule = prod_const_rule)
 
-        def gh_rule(m,i,t):
-            return m.prod_const[i]*m.u[i,t]
+        def gh_maq_rule(m,uhe,i,t):
+            return m.prod_const[uhe] * m.q_maq[uhe,i,t] * m.maq[uhe,i]
+        model.gh_maq = pyo.Expression(model.uhe,model.len_vec, model.T, rule = gh_maq_rule)
+
+        def gh_rule(m,uhe,t):
+            return sum(m.gh_maq[uhe,i,t] for i in m.len_vec)
         model.gh = pyo.Expression(model.uhe, model.T, rule = gh_rule)
 
     return model       
@@ -269,15 +285,15 @@ def create_physical_constraints(model):
         exportation = sum(m.itc[(x,y),t] for x, y in m.flux if x == s)
         importation = sum(m.itc[(x,y),t] for x, y in m.flux if y == s)
         return importation - exportation
-    model.itc_net = pyo.Expression(model.sub, model.T, rule = interc_net_rule)
+    model.itc_net = pyo.Expression(model.sub,model.T,rule = interc_net_rule)
 
     def gh_sub_rule(m,s,t):
-        return sum(m.gh[i,t] for i in m.uhe_sub[s])
-    model.gh_sub = pyo.Expression(model.real,model.T,rule = gh_sub_rule)
+        return sum(m.gh_maq[uhe,i,t] for uhe, i  in m.maq_sub[s])
+    model.gh_sub = pyo.Expression(model.sub,model.T,rule = gh_sub_rule)
 
     def gt_sub_rule(m,s,t):
         return sum(m.gt[i,t] for i in m.ute_sub[s])
-    model.gt_sub = pyo.Expression(model.real,model.T,rule = gt_sub_rule)
+    model.gt_sub = pyo.Expression(model.sub,model.T,rule = gt_sub_rule)
     
     def ren_sub_rule(m,s,t):
         return sum(m.ren[s,r,t] for r in m.unsi)
@@ -297,7 +313,7 @@ def create_physical_constraints(model):
                 rhs = m.demanda[s,t] 
                 return  lhs == rhs
             else:
-                lhs = m.itc_net[s,t] 
+                lhs = m.gh_sub[s,t] + m.gt_sub[s,t] + m.itc_net[s,t] 
                 rhs = 0
                 return  lhs == rhs               
     model.power_bal = pyo.Constraint(model.sub,model.T, rule = power_bal_rule)
