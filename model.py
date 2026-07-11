@@ -23,6 +23,9 @@ def create_sets(model,sist):
     model.unsi = pyo.Set(initialize = list(sist["unsi"].keys()))
     model.unsi_cut = pyo.Set(initialize = [i for i, d in sist["unsi"].items() if d["HABILITA_CORTE"]])
     
+    # cortes da função de custo
+    model.cuts = pyo.Set(initialize=list(sist["cortes"]["cuts"].keys()))
+    
     # Intercambios
     interc = []
     for _, i in sist["interc"].items():
@@ -194,7 +197,8 @@ def create_var(model,sist):
     model.df = pyo.Var(model.real,model.T, domain = pyo.NonNegativeReals,bounds = (0,99999))
     model.curtail = pyo.Var(model.sub, model.unsi_cut, model.T, domain = pyo.NonNegativeReals,bounds = (0,99999))
     model.ren = pyo.Var(model.sub, model.unsi, model.T, domain = pyo.NonNegativeReals,bounds = (0,0))
-    
+    model.fcf = pyo.Var(domain=pyo.NonNegativeReals)
+
     # aplicando limites de geração para usinas renovaveis
     
     for s in model.real:
@@ -320,16 +324,17 @@ def create_physical_constraints(model):
 
     return model
 
-def create_operative_constraints(model):
+def create_operative_constraints(model,sist):
     
     def vol_limits_rule(m, uhe, t):
         return pyo.inequality(m.volmin[uhe], m.v[uhe, t],m.volmax[uhe])
     model.vol_limits = pyo.Constraint(model.uhe, model.T, rule=vol_limits_rule)
-    
+
     #Restrição de meta de volume
-    def hydro_target_rule(m,uhe):
-        return m.v[uhe,m.T.last()] >= m.v_meta[uhe] + m.volmin[uhe]
-    model.hydro_target = pyo.Constraint(model.uhe, rule=hydro_target_rule)
+    if sist["config"]["HABILITA_META_VARM"]:
+        def hydro_target_rule(m,uhe):
+            return m.v[uhe,m.T.last()] >= m.v_meta[uhe] + m.volmin[uhe]
+        model.hydro_target = pyo.Constraint(model.uhe, rule=hydro_target_rule)
 
     # Limites de turbinamento (baseado nas curvas QEF)
     def q_limits_rule(m, uhe, i, t):
@@ -486,6 +491,26 @@ def create_slacks(model):
     model.slack_neg = pyo.Var(model.slack_index, within=pyo.NonNegativeReals)
     return model
 
+def create_future_cost_constraint(model,sist):
+    
+    cortes = sist["cortes"]["cuts"]
+    uhe_cut = sist["cortes"]["uhe"]
+
+    model.future_cost = pyo.ConstraintList()
+
+    for corte in cortes.values():
+
+        expr = corte["rhs"] * 1000
+
+        expr += sum(
+            coef * 1000 * (model.v[uhe, model.T.last()] - model.volmin[uhe])
+            for coef, uhe in zip(corte["coef"], uhe_cut)
+        )
+
+        model.future_cost.add(model.fcf >= expr)
+
+    return model    
+
 def create_objective(model,add_slack):
     
     def thermal_cost_rule(m):
@@ -508,7 +533,7 @@ def create_objective(model,add_slack):
     model.pen_slack = pyo.Expression(rule=pen_slack_rule)
     
     def obj(m):
-        return (m.ct + m.cdef + m.pen_vert + m.pen_slack)
+        return (m.ct + m.cdef + m.fcf + m.pen_vert + m.pen_slack)/1000
     model.obj = pyo.Objective(rule=obj, sense=pyo.minimize)
 
     return model
@@ -521,7 +546,7 @@ def build(sist, add_slack=False):
     model = create_params(model,sist)
     model = create_var(model,sist)
     model = create_physical_constraints(model)
-    model = create_operative_constraints(model)        
+    model = create_operative_constraints(model,sist)        
 
     if add_slack:
         model = create_slacks(model)
@@ -533,6 +558,10 @@ def build(sist, add_slack=False):
     # Adicionando restricoes eletricas
     if sist["config"]["HABILITA_RES_ELETR"]:
         model = create_electrical_constraints(model,sist["elec_res"],add_slack)
+
+    # Adicionando acoplamento via FCF:
+    if sist["config"]["HABILITA_FCF"]:
+        model = create_future_cost_constraint(model,sist)
 
     model = create_objective(model,add_slack) 
 

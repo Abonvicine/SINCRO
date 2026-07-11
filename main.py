@@ -40,7 +40,7 @@ elec_res = read_data.parse_yaml(os.path.join(this_path,"sistema","restricoes_ele
 hidr_res = read_data.parse_yaml(os.path.join(this_path,"sistema","restricoes_hidraulicas.yaml"))
 bomb = read_data.parse_yaml(os.path.join(this_path,"sistema","bomb.yaml"))
 tviag = read_data.parse_yaml(os.path.join(this_path,"sistema","tviag.yaml"))
-
+fcf = read_data.parse_yaml(os.path.join(this_path,"sistema","cortes_decomp.yaml"))
 # Dados de cadastro das usinas Hidrelétricas e Térmicas
 uhe_cad = read_data.uhe_data(pd.ExcelFile(os.path.join(this_path, "Dados de Entrada", "cadastro_uhe.xlsx")), print_uhe = False)
 ute_cad = read_data.ute_data(pd.ExcelFile(os.path.join(this_path, "Dados de Entrada", "cadastro_ute.xlsx")), print_ute = False)
@@ -84,7 +84,8 @@ sist = {
     "montantes":montantes,
     "bomb":bomb,
     "tviag":tviag,
-    "defluencias":defluencias
+    "defluencias":defluencias,
+    "cortes":fcf
 }
 
 # Construindo o modelo --------------------------
@@ -124,7 +125,7 @@ print(f"Status da solução: {termination}")
 if termination == TerminationCondition.optimal:
     m.solutions.load_from(results)
     obj_value = m.obj()
-    print(f" Valor da função objetivo: {obj_value:.2f} R$")
+    print(f" Valor da função objetivo: {obj_value:.2f} 1000 R$")
     print("")
     print(" Processando relatórios de saida.")
     print("")
@@ -147,11 +148,11 @@ else:
     if termination == TerminationCondition.optimal:
         m.solutions.load_from(results)
         obj_value = m.obj()
-        print(f"Valor da função objetivo (com folgas): {obj_value:.2f} R$")
+        print(f"Valor da função objetivo (com folgas): {obj_value:.2f} 1000 R$")
         print("")
         print("Processando relatórios de saida.")
         print("")
-        read_data.report(m)
+        read_data.report(m,config)
 
         logger = logging.getLogger("infeasible_logger")
         logger.setLevel(logging.INFO)

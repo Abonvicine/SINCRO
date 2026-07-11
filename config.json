@@ -12,5 +12,7 @@
     "HABILITA_RES_ELETR": true,
     "HABILITA_MOD_HIDRO": true,
     "HABILITA_CROSSOVER": true,
+    "HABILITA_META_VARM": false,
+    "HABILITA_FCF": true,
     "NUMERO_THREADS": 4
 }
