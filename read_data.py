@@ -1,3 +1,7 @@
+from datetime import datetime
+from pathlib import Path
+from math import isfinite
+
 import yaml
 import pandas as pd
 import pyomo.environ as pyo
@@ -86,6 +90,8 @@ def report(m,config, outpath = "./Saidas"):
                 "hora": t,
                 "volume": pyo.value(m.v[i,t]),
                 "qinc": pyo.value(m.afl[i,t]),
+                "quso": pyo.value(m.quso[i, t]),
+                "qevap": pyo.value(m.qevap[i, t]),
                 "qmont": pyo.value(m.qmont[i,t]),
                 "qtur": pyo.value(m.u[i,t]),
                 "qvert": pyo.value(m.s[i,t]),
@@ -208,7 +214,62 @@ def report(m,config, outpath = "./Saidas"):
     print("✔ Relatórios salvos em:", outpath)
     print("")
     return None         
-def carregar_sistema(pasta, config):
+
+
+def ler_limites(caminho, declaracoes):
+    """Agrupa as vigências por código. Uma declaração sem vigência fica inativa."""
+    tabela = pd.read_excel(caminho, sheet_name="LIM")
+    colunas = ["COD", "DATA_I", "DATA_F", "LINF", "LSUP"]
+    faltantes = set(colunas) - set(tabela.columns)
+    if faltantes:
+        raise ValueError(f"{caminho.name}: faltam as colunas {sorted(faltantes)}")
+
+    limites = {codigo: [] for codigo in declaracoes}
+    for linha, valores in enumerate(tabela[colunas].itertuples(index=False, name=None), 2):
+        codigo, inicio, fim, inferior, superior = valores
+        origem = f"{caminho.name}, linha {linha} ({codigo})"
+        if codigo not in declaracoes:
+            raise ValueError(f"{origem}: código ausente no YAML")
+        if not all(isinstance(d, datetime) and pd.notna(d) for d in (inicio, fim)):
+            raise ValueError(f"{origem}: DATA_I e DATA_F devem ser datas do Excel")
+        if inicio > fim:
+            raise ValueError(f"{origem}: DATA_I posterior a DATA_F")
+        inferior = None if pd.isna(inferior) else inferior
+        superior = None if pd.isna(superior) else superior
+        definidos = [v for v in (inferior, superior) if v is not None]
+        if not definidos or not all(isinstance(v, (int, float)) and isfinite(v) for v in definidos):
+            raise ValueError(f"{origem}: preencha LINF ou LSUP com um valor numérico")
+        if inferior is not None and superior is not None and inferior > superior:
+            raise ValueError(f"{origem}: LINF maior que LSUP")
+        limites[codigo].append((inicio.to_pydatetime(), fim.to_pydatetime(), inferior, superior))
+    return limites
+
+
+def ler_usos_consultivos(caminho, usinas):
+    """Lê vazões em m³/s por intervalo inclusivo: positivas entram e negativas saem."""
+    tabela = pd.read_excel(caminho, sheet_name="USOS")
+    colunas = ["COD", "DATA_I", "DATA_F", "VAZAO"]
+    faltantes = set(colunas) - set(tabela.columns)
+    if faltantes:
+        raise ValueError(f"{caminho.name}: faltam as colunas {sorted(faltantes)}")
+
+    registros = []
+    for indice, linha in tabela[colunas].dropna(how="all").iterrows():
+        codigo, inicio, fim, vazao = linha
+        origem = f"{caminho.name}, linha {indice + 2} (UHE {codigo})"
+        if codigo not in usinas:
+            raise ValueError(f"{origem}: código de UHE não simulada")
+        if not all(isinstance(d, datetime) and pd.notna(d) for d in (inicio, fim)):
+            raise ValueError(f"{origem}: DATA_I e DATA_F devem ser datas do Excel")
+        if inicio > fim:
+            raise ValueError(f"{origem}: DATA_I posterior a DATA_F")
+        if isinstance(vazao, bool) or not isinstance(vazao, (int, float)) or not isfinite(vazao):
+            raise ValueError(f"{origem}: informe uma VAZAO numérica finita em m³/s")
+        registros.append((codigo, inicio, fim, vazao))
+    return registros
+
+
+def carregar_sistema(pasta, config, saidas=Path("Saidas")):
     """Reúne os dados do estudo e identifica as ligações entre usinas simuladas."""
     entradas = pasta / "Dados de Entrada"
     arquivos_yaml = {
@@ -220,21 +281,26 @@ def carregar_sistema(pasta, config):
         chave: parse_yaml(pasta / "sistema" / f"{nome}.yaml")
         for chave, nome in arquivos_yaml.items()
     }
+    for chave, habilitada in (("hidr_res", "HABILITA_RES_HIDRO"), ("elec_res", "HABILITA_RES_ELETR")):
+        if config[habilitada]:
+            caminho = entradas / f"{arquivos_yaml[chave]}.xlsx"
+            sistema[f"{chave}_limites"] = ler_limites(caminho, sistema[chave])
     cadastro = uhe_data(entradas / "cadastro_uhe.xlsx")
     if config["HABILITA_MOD_HIDRO"]:
         alteracoes = modif(entradas / "modifs.xlsx")
-        cadastro = utils.apply_modifs(cadastro, alteracoes, save_file=True)
+        cadastro = utils.apply_modifs(cadastro, alteracoes, save_file=True, filepath=saidas / "uhe_modif.xlsx")
 
     hidro_init = uhe_init(entradas / "hidro_init.xlsx")
     simuladas = list(hidro_init)
     montantes = utils.upstream(cadastro, simuladas)
-    utils.draw_upstreams(cadastro, simuladas, "./Saidas/cascatas.txt")
-    utils.write_upstream_txt(montantes, "./Saidas/upstreams.txt")
+    utils.draw_upstreams(cadastro, simuladas, saidas / "cascatas.txt")
+    utils.write_upstream_txt(montantes, saidas / "upstreams.txt")
 
     sistema.update({
         "config": config,
         "uhe": cadastro,
         "uhe_init": hidro_init,
+        "usos_consultivos": ler_usos_consultivos(entradas / "usos_consultivos.xlsx", hidro_init),
         "montantes": montantes,
         "ute": ute_data(entradas / "cadastro_ute.xlsx"),
         "ute_init": ute_init(entradas / "term_init.xlsx"),

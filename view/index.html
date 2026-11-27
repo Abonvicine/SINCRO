@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>SINCRO · View</title><link rel="stylesheet" href="/view.css"><script defer src="/view.js"></script>
+</head>
+<body>
+  <header><div class="brand"><i aria-hidden="true">≋</i> SINCRO <span>View</span></div><span class="local"><b></b> Painel local</span></header>
+  <div class="layout">
+    <aside><h2>Estudos</h2><div class="study"><span class="dot"></span><div><small>Principal</small><strong id="nameA">Saidas</strong></div></div>
+      <label class="folder">Escolher pasta<input id="fileA" type="file" webkitdirectory multiple></label>
+      <div class="study second"><span class="dot orange"></span><div><small>Referência</small><strong id="nameB">Nenhuma selecionada</strong></div></div>
+      <label class="folder">Escolher referência<input id="fileB" type="file" webkitdirectory multiple></label>
+      <button id="clearB" class="link" hidden>Remover referência</button>
+      <h2 class="navTitle">Relatórios</h2><nav id="reports" aria-label="Relatórios"></nav>
+    </aside>
+    <main><div class="heading"><div><small class="eyebrow">RESULTADOS DO DESPACHO</small><h1 id="title">Balanço por submercado</h1></div></div>
+      <div class="filters">
+        <label>Indicador<select id="metric"></select></label><label><span id="entityLabel">Submercado</span><select id="entity"></select></label>
+        <label>De<input id="start" type="date"></label><label>Até<input id="end" type="date"></label>
+        <button id="reset" title="Exibir todo o horizonte">Todo o período</button>
+      </div>
+      <p id="status" role="status"></p>
+      <section id="results" hidden>
+        <div id="cards" class="cards"></div>
+        <section class="panel"><div class="panelHead"><div><h2 id="chartTitle">Evolução horária</h2><small id="chartInfo"></small></div><div id="legend"></div></div>
+          <div class="plot"><canvas id="chart" aria-label="Série horária; valores detalhados na tabela a seguir"></canvas><output id="tip" hidden></output></div>
+        </section>
+        <section class="panel tablePanel"><div class="panelHead"><h2>Detalhamento horário</h2><small id="count"></small></div>
+          <div class="scroll"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
+          <footer><button id="prev">Anterior</button><span id="page"></span><button id="next">Próxima</button></footer>
+        </section>
+      </section>
+    </main>
+  </div>
+</body></html>

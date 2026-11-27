@@ -4,7 +4,6 @@ from datetime import timedelta
 from pathlib import Path
 
 import modos_execucao
-import read_data
 
 
 def main():
@@ -18,9 +17,10 @@ def main():
     for parametro, valor in config.items():
         print(f" -> {parametro.ljust(20)}:{valor}")
 
-    Path("Saidas").mkdir(exist_ok=True)
-    sistema = read_data.carregar_sistema(pasta, config)
-    modos_execucao.executar_despacho(sistema)
+    saidas = Path("Saidas")
+    if config.get("MODO_VALIDACAO", False):
+        saidas = saidas / "validacao"
+    modos_execucao.executar_estudo(pasta, config, saidas)
     print(f"Tempo de execução {timedelta(seconds=int(time.perf_counter() - inicio))}")
 
 
