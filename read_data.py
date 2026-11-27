@@ -2,6 +2,8 @@ import yaml
 import pandas as pd
 import pyomo.environ as pyo
 
+import utils
+
 def parse_yaml(yaml_file):
     with open(yaml_file, "r") as f:
         yaml_dict = yaml.safe_load(f)
@@ -206,3 +208,39 @@ def report(m,config, outpath = "./Saidas"):
     print("✔ Relatórios salvos em:", outpath)
     print("")
     return None         
+def carregar_sistema(pasta, config):
+    """Reúne os dados do estudo e identifica as ligações entre usinas simuladas."""
+    entradas = pasta / "Dados de Entrada"
+    arquivos_yaml = {
+        "sub": "sub", "ree": "ree", "interc": "interc", "unsi": "unsi",
+        "elec_res": "restricoes_eletricas", "hidr_res": "restricoes_hidraulicas",
+        "bomb": "bomb", "tviag": "tviag", "cortes": "cortes_decomp",
+    }
+    sistema = {
+        chave: parse_yaml(pasta / "sistema" / f"{nome}.yaml")
+        for chave, nome in arquivos_yaml.items()
+    }
+    cadastro = uhe_data(entradas / "cadastro_uhe.xlsx")
+    if config["HABILITA_MOD_HIDRO"]:
+        alteracoes = modif(entradas / "modifs.xlsx")
+        cadastro = utils.apply_modifs(cadastro, alteracoes, save_file=True)
+
+    hidro_init = uhe_init(entradas / "hidro_init.xlsx")
+    simuladas = list(hidro_init)
+    montantes = utils.upstream(cadastro, simuladas)
+    utils.draw_upstreams(cadastro, simuladas, "./Saidas/cascatas.txt")
+    utils.write_upstream_txt(montantes, "./Saidas/upstreams.txt")
+
+    sistema.update({
+        "config": config,
+        "uhe": cadastro,
+        "uhe_init": hidro_init,
+        "montantes": montantes,
+        "ute": ute_data(entradas / "cadastro_ute.xlsx"),
+        "ute_init": ute_init(entradas / "term_init.xlsx"),
+        "demanda": demanda(entradas / "demanda.xlsx"),
+        "renovaveis": unsi(entradas / "renovaveis.xlsx", sub=sistema["sub"]),
+        "vazoes": vazoes(entradas / "vazoes.xlsx"),
+        "defluencias": vazoes(entradas / "defluencias.xlsx"),
+    })
+    return sistema
