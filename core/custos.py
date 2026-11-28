@@ -24,14 +24,17 @@ def create_future_cost_constraint(model, sist):
     return model
 
 
-def create_objective(model, add_slack):
+def create_objective(model, add_slack, penalidades):
     m = model
     m.ct = pyo.Expression(expr=sum(m.gt[i, t] * m.cvu[i] for i in m.ute for t in m.T))
-    m.cdef = pyo.Expression(expr=sum(m.df[s, t] * 9000 for s in m.real for t in m.T))
-    m.pen_vert = pyo.Expression(expr=sum(m.s[i, t] for i in m.uhe for t in m.T) * 0.000072)
+    m.cdef = pyo.Expression(expr=penalidades["DEFICIT"] * sum(m.df[s, t] for s in m.real for t in m.T))
+    m.pen_vert = pyo.Expression(expr=penalidades["VERTIMENTO"] * sum(m.s[i, t] for i in m.uhe for t in m.T))
     folgas = 0.0
     if add_slack:
-        folgas = sum((m.slack_pos[k] + m.slack_neg[k]) * 9000 for k in m.slack_index)
+        folgas = sum(
+            m.custos_individuais_folga[k[:2]] * (m.slack_pos[k] + m.slack_neg[k])
+            for k in m.slack_index
+        )
     m.pen_slack = pyo.Expression(expr=folgas)
     # A função objetivo é expressa em milhares de reais.
     m.obj = pyo.Objective(expr=(m.ct + m.cdef + m.fcf + m.pen_vert + m.pen_slack) / 1000,

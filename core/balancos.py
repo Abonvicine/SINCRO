@@ -14,7 +14,7 @@ def create_physical_constraints(model):
 
     def vazao_adicional(m, uhe, t):
         desvios = sum(m.dv[origem, t] for origem in m.uhe_desv[uhe])
-        bombas = sum(m.dv[origem, t] for origem in m.uhe_bomb[uhe])
+        bombas = sum(m.b[origem, t] for origem in m.uhe_bomb[uhe])
         return desvios + bombas
 
     def balanco_hidrico(m, uhe, t):
@@ -82,6 +82,8 @@ def create_operative_constraints(model, sist):
         return m.v[uhe, m.T.last()] >= m.v_meta[uhe] + m.volmin[uhe]
 
     def turbinamento(m, uhe, i, t):
+        if not m.maq[uhe, i]:
+            return pyo.Constraint.Skip
         return pyo.inequality(0.0, m.q_maq[uhe, i, t], m.qef[uhe, i])
 
     def termica(m, ute, t):

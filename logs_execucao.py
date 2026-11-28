@@ -63,7 +63,9 @@ def registrar_violacoes(arquivo, model, sistema):
                     if not inicio <= hora <= fim:
                         continue
                     restricao = next(restricoes)
-                    chave = (codigo, hora, inicio, fim)
+                    chave = (prefixo, codigo, hora, inicio, fim)
+                    if chave not in model.slack_index:
+                        continue
                     folga = value(model.slack_pos[chave]) - value(model.slack_neg[chave])
                     if abs(folga) <= TOLERANCIA:
                         continue
@@ -79,4 +81,19 @@ def registrar_violacoes(arquivo, model, sistema):
                               DATA_F=fim.isoformat(), lado=lado, limite=limite,
                               valor_modelado=round(realizado, 9), magnitude=round(desvio, 9))
                     total += 1
+    for componente, familia, sentido, unidade in (
+        ("agua_adicionada", "balanco_hidrico", "adicao", "m3/s"),
+        ("agua_retirada", "balanco_hidrico", "retirada", "m3/s"),
+        ("folga_evaporacao", "evaporacao", "reducao_da_magnitude", "m3/s"),
+        ("energia_adicionada", "balanco_eletrico", "adicao", "MW"),
+        ("energia_retirada", "balanco_eletrico", "retirada", "MW"),
+        ("meta_nao_atendida", "meta_volume", "abaixo", "hm3"),
+    ):
+        for chave, var in getattr(model, componente, {}).items():
+            magnitude = value(var)
+            if magnitude > TOLERANCIA:
+                entidade, hora = chave if isinstance(chave, tuple) else (chave, model.T.last())
+                registrar(arquivo, "violacao", familia=familia, COD=entidade,
+                          hora=hora.isoformat(), sentido=sentido, unidade=unidade, magnitude=round(magnitude, 9))
+                total += 1
     return total

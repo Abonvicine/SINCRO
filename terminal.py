@@ -1,0 +1,63 @@
+"""Apresentação do SINCRO no terminal, com suporte ao Prompt de Comando."""
+
+import os
+import sys
+from textwrap import wrap
+
+
+def _aceita_cor(saida):
+    if not saida.isatty() or "NO_COLOR" in os.environ or os.environ.get("TERM") == "dumb":
+        return False
+    if os.name != "nt":
+        return True
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    try:
+        handle = wintypes.HANDLE(msvcrt.get_osfhandle(saida.fileno()))
+    except (OSError, ValueError):
+        return False
+    modo = wintypes.DWORD()
+    kernel = ctypes.windll.kernel32
+    return bool(kernel.GetConsoleMode(handle, ctypes.byref(modo))
+                and kernel.SetConsoleMode(handle, modo.value | 0x0004))
+
+
+def destaque(texto, cor, saida):
+    return f"\033[{cor}m{texto}\033[0m" if _aceita_cor(saida) else texto
+
+
+def mensagem(rotulo, texto):
+    cores = {"ETAPA": "96", "AVISO": "93", "OK": "92", "ERRO": "91"}
+    saida = sys.stderr if rotulo == "ERRO" else sys.stdout
+    print(destaque(f"[{rotulo}]", cores[rotulo], saida), texto, file=saida, flush=True)
+
+
+def campo(nome, valor):
+    print(f"  {nome:<20} {valor}", flush=True)
+
+
+def cabecalho(config, saidas):
+    print(destaque("SINCRO  |  Simulador Individualizado e Cronológico da Operação",
+                   "1;96", sys.stdout))
+    campo("Versão", "0.30.0")
+    campo("Estudo", config["NOME_ESTUDO"])
+    campo("Modo", "Validação" if config.get("MODO_VALIDACAO") else "Despacho completo")
+    if config.get("MODO_APENAS_FOLGAS"):
+        campo("Estratégia", "Apenas folgas; encerrar no primeiro ótimo")
+    campo("Período configurado", f"{config['PER_INI']} a {config['PER_FIM']}")
+    campo("Solver", f"{config['SOLVER']}  |  PL: {config.get('METODO_LP', 'choose')}  |  Threads: {config['NUMERO_THREADS']}")
+    campo("Saídas", saidas.resolve())
+    for ativo, titulo in ((True, "Habilitado"), (False, "Desabilitado")):
+        itens = [k.removeprefix("HABILITA_") for k, v in config.items()
+                 if k.startswith("HABILITA_") and v is ativo]
+        for i, linha in enumerate(wrap(", ".join(itens), width=64)):
+            campo(titulo if i == 0 else "", linha)
+    outros = {"SUBMERCADOS": "Submercados", "REE": "REEs", "PROD_HIDR": "Produção hidráulica"}
+    for chave, titulo in outros.items():
+        if chave in config:
+            campo(titulo, config[chave])
+    if config.get("SALVAR_MODELO_TXT"):
+        campo("Modelo em texto", "model.txt")
+    print(flush=True)

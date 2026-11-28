@@ -6,6 +6,7 @@
     - 4
     - 11
     - 12
+    - 50
   REE:
     - 1
     - 6
@@ -58,4 +59,12 @@
   INTERC:
     - 1
     - 2
+  REE: []
+
+50:
+  NOME: ANDE
+  TIPO: REAL
+  HABILITA_UNSI: false
+  INTERC:
+    - 1
   REE: []

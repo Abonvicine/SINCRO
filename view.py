@@ -8,24 +8,103 @@ from io import BytesIO
 import json
 from math import isfinite
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, unquote, urlsplit
+from shutil import copyfileobj
 import webbrowser
 from zipfile import BadZipFile
 
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
+from terminal import campo, mensagem
 
 
 ROOT = Path(__file__).resolve().parent
 REPORTS = {
-    "balanco": ("balanco_submercado.xlsx", "submercado", ("demanda", "gh", "gt", "ren", "deficit", "curtail", "interc_net", "demanda_liq")),
+    "balanco": ("balanco_submercado.xlsx", "submercado", ("demanda", "gh", "gt", "ren", "deficit", "curtail", "interc_net", "demanda_liq", "folga_energia_adicionada", "folga_energia_retirada")),
     "cmo": ("cmo.xlsx", "submercado", ("cmo",)),
-    "hidro": ("hidro.xlsx", "uhe", ("ghidro", "volume", "qtur", "qvert", "qinc", "qmont", "qdesv", "qbomb", "quso", "qevap")),
+    "hidro": ("hidro.xlsx", "uhe", ("ghidro", "volume", "qtur", "qvert", "qinc", "qmont", "qdesv", "qbomb", "quso", "qevap", "qevap_calculada", "folga_evaporacao", "folga_agua_adicionada", "folga_agua_retirada")),
     "termicas": ("termicas.xlsx", "ute", ("geracao", "disponibilidade", "inflexibilidade", "cvu")),
     "intercambio": ("intercambio.xlsx", "fluxo", ("valor",)),
 }
 STATIC = {"/": ("index.html", "text/html"), "/view.css": ("view.css", "text/css"),
-          "/view.js": ("view.js", "text/javascript")}
+          "/view.js": ("view.js", "text/javascript"),
+          "/execution.js": ("execution.js", "text/javascript"),
+          "/cascata.js": ("cascata.js", "text/javascript"),
+          "/sincro.svg": ("sincro.svg", "image/svg+xml"),
+          "/favicon.png": ("favicon.png", "image/png")}
+SHEETS = {"agua": "valor_agua.xlsx", "cadastro": "uhe_modif.xlsx"}
+INPUTS = {
+    "carga": "demanda.xlsx", "oferta": "renovaveis.xlsx",
+    "afluencia": "vazoes.xlsx", "historico": "defluencias.xlsx",
+    "UHE": "cadastro_uhe.xlsx", "UTE": "cadastro_ute.xlsx",
+}
+
+
+@lru_cache(maxsize=6)
+def input_data(key, path, modified, size):
+    book = load_workbook(path, read_only=True, data_only=True)
+    try:
+        groups = {}
+        if key in ("UHE", "UTE"):
+            rows = book.active.values
+            header = next(rows, ())
+            code, name = header.index("COD"), header.index("NOME")
+            for line, row in enumerate(rows, 2):
+                if not any(v is not None for v in row):
+                    continue
+                ident = str(row[code])
+                if row[code] is None or ident in groups:
+                    raise ValueError(f"Linha {line}: código ausente ou repetido.")
+                groups[ident] = str(row[name] or "").strip()
+            return json.dumps(groups).encode()
+
+        columns = []
+        for sheet in (book.worksheets if key == "oferta" else [book.active]):
+            rows = sheet.values
+            header = next(rows, ())
+            time = header.index("PER")
+            if key in ("carga", "oferta"):
+                fields = [(i, h) for i, h in enumerate(header) if h and h != "PER"]
+                if not fields:
+                    raise ValueError(f"Aba {sheet.title}: faltam as colunas de valores.")
+            else:
+                entity = header.index("COD")
+                fields = [(header.index("VAZ_INCR" if key == "afluencia" else "VAZ_DFL"), key)]
+            for line, row in enumerate(rows, 2):
+                if all(v is None for v in row):
+                    continue
+                when = row[time]
+                if not isinstance(when, datetime):
+                    raise ValueError(f"Aba {sheet.title}, linha {line}: PER inválido.")
+                stamp = when.isoformat(timespec="seconds")
+                if key in ("afluencia", "historico") and row[entity] is None:
+                    raise ValueError(f"Aba {sheet.title}, linha {line}: COD ausente.")
+                for i, field in fields:
+                    group = field if key == "carga" else sheet.title if key == "oferta" else str(row[entity])
+                    metric = field if key == "oferta" else key
+                    if metric not in columns:
+                        columns.append(metric)
+                    series = groups.setdefault(group, {})
+                    values = series.setdefault(stamp, {})
+                    if metric in values:
+                        raise ValueError(f"Aba {sheet.title}, linha {line}: horário duplicado para {group}.")
+                    v = row[i]
+                    if v is not None and (type(v) not in (int, float) or not isfinite(v)):
+                        raise ValueError(f"Aba {sheet.title}, linha {line}: valor inválido em {header[i]}.")
+                    values[metric] = v
+        for series in groups.values():
+            for stamp, values in series.items():
+                series[stamp] = [values.get(col) for col in columns]
+        return json.dumps({"columns": columns, "groups": groups}, separators=(",", ":")).encode()
+    finally:
+        book.close()
+
+
+def case_files(folder):
+    if not folder.is_dir():
+        return {}
+    return {p.name: p for p in sorted(folder.iterdir())
+            if p.is_file() and p.resolve().parent == folder and not p.name.startswith(("~$", "."))}
 
 
 def read_series(source, report):
@@ -56,6 +135,12 @@ def read_series(source, report):
             series[stamp] = values
         if not groups:
             raise ValueError("O relatório está vazio.")
+        if report == "termicas" and {"geracao", "cvu"} <= set(columns):
+            g, c = columns.index("geracao"), columns.index("cvu")
+            for series in groups.values():
+                for values in series.values():
+                    values.append(values[g] * values[c] if None not in (values[g], values[c]) else None)
+            columns.append("custo_horario")
         return {"columns": columns, "groups": groups}
     finally:
         book.close()
@@ -77,6 +162,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def serve_report(self, report, upload=None):
         try:
+            if report in SHEETS:
+                book = load_workbook(upload or self.server.outputs / SHEETS[report], read_only=True, data_only=True)
+                try:
+                    rows = list(book.active.values)
+                    if report == "cadastro":
+                        rows = list(zip(*rows))
+                        if rows:
+                            rows[0] = ("UHE", *rows[0][1:])
+                    self.reply(200, "application/json", json.dumps(rows, default=str, allow_nan=False).encode())
+                finally:
+                    book.close()
+                return
             if upload is None:
                 path = self.server.outputs / REPORTS[report][0]
                 stat = path.stat()
@@ -94,17 +191,58 @@ class Handler(BaseHTTPRequestHandler):
         if route in STATIC:
             filename, mime = STATIC[route]
             self.reply(200, mime, (ROOT / "view" / filename).read_bytes())
+        elif route in ("/api/volumes-uhe", "/api/cadastro-uhe"):
+            try:
+                book = load_workbook(ROOT / "Dados de Entrada" / INPUTS["UHE"], read_only=True, data_only=True)
+                try:
+                    rows = book.active.values
+                    header = next(rows, ())
+                    if route == "/api/cadastro-uhe":
+                        data = [header, *rows]
+                    else:
+                        indices = [header.index(k) for k in ("COD", "VOLMIN", "VOLMAX")]
+                        data = [[row[i] for i in indices] for row in rows if row[indices[0]] is not None]
+                finally:
+                    book.close()
+                self.reply(200, "application/json", json.dumps(data, allow_nan=False).encode())
+            except (OSError, ValueError, BadZipFile, InvalidFileException) as exc:
+                self.reply(422, "text/plain", f"Falha ao ler o cadastro das UHEs. {exc}".encode())
+        elif route.startswith("/api/entrada/") and route.removeprefix("/api/entrada/") in INPUTS:
+            key = route.removeprefix("/api/entrada/")
+            path = ROOT / "Dados de Entrada" / INPUTS[key]
+            try:
+                stat = path.stat()
+                data = input_data(key, path, stat.st_mtime_ns, stat.st_size)
+                self.reply(200, "application/json", data)
+            except (OSError, ValueError, KeyError, BadZipFile, InvalidFileException) as exc:
+                self.reply(422, "text/plain", f"{path.name}: {exc}".encode())
         elif route == "/api/estudo":
             available = [k for k, (name, _, _) in REPORTS.items() if (self.server.outputs / name).is_file()]
-            self.reply(200, "application/json", json.dumps({"name": self.server.outputs.name, "reports": available}).encode())
-        elif route.startswith("/api/relatorio/") and route.removeprefix("/api/relatorio/") in REPORTS:
+            files = []
+            for name, path in case_files(self.server.outputs).items():
+                stat = path.stat()
+                files.append({"name": name, "size": stat.st_size, "modified": stat.st_mtime * 1000})
+            self.reply(200, "application/json", json.dumps({"name": self.server.outputs.name, "reports": available, "files": files}).encode())
+        elif route.startswith("/api/arquivo/"):
+            name = unquote(route.removeprefix("/api/arquivo/"))
+            path = case_files(self.server.outputs).get(name)
+            if path is None:
+                return self.send_error(404)
+            with path.open("rb") as source:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(name))
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                copyfileobj(source, self.wfile)
+        elif route.startswith("/api/relatorio/") and route.removeprefix("/api/relatorio/") in REPORTS.keys() | SHEETS.keys():
             self.serve_report(route.removeprefix("/api/relatorio/"))
         else:
             self.send_error(404)
 
     def do_POST(self):
         report = self.path.removeprefix("/api/relatorio/")
-        if self.path != "/api/relatorio/" + report or report not in REPORTS:
+        if self.path != "/api/relatorio/" + report or report not in REPORTS.keys() | SHEETS.keys():
             return self.send_error(404)
         if self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
             return self.send_error(403)
@@ -123,7 +261,10 @@ if __name__ == "__main__":
     with ThreadingHTTPServer(("127.0.0.1", args.porta), Handler) as server:
         server.outputs = args.saidas.resolve()
         url = f"http://127.0.0.1:{server.server_port}"
-        print(f"SINCRO View — {url}\nCtrl+C encerra o painel.", flush=True)
+        mensagem("OK", "SINCRO View disponível.")
+        campo("Endereço local", url)
+        campo("Pasta de resultados", server.outputs)
+        campo("Encerrar painel", "Ctrl+C")
         if not args.sem_navegador:
             webbrowser.open_new_tab(url)
         try:

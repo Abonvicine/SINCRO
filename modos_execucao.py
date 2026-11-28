@@ -1,23 +1,29 @@
 from datetime import datetime, timedelta
+import gc
 from pathlib import Path
 
+from pyomo.contrib.appsi.solvers import Highs
 from pyomo.environ import Binary, SolverFactory, Suffix, UnitInterval, value
-from pyomo.opt import TerminationCondition
 
 from core import model
+from core.diagnostico import abrir_folgas_balancos, faltas_em_cabeceiras
 import read_data
+from terminal import campo, mensagem
 from logs_execucao import abrir_logs, configurar_log_solver, registrar, registrar_violacoes
 
 
 def _reduzir_horizonte(sistema):
-    """Seleciona as primeiras seis horas e conserva as defluências anteriores ao estudo."""
+    """Seleciona o número configurado de horas e conserva o histórico de defluências."""
     config = sistema["config"]
     formato = "%d/%m/%Y %H:%M"
     inicio = datetime.strptime(config["PER_INI"], formato)
-    fim = min(datetime.strptime(config["PER_FIM"], formato), inicio + timedelta(hours=5))
+    horas = config.get("HORAS_VALIDACAO", 6)
+    if type(horas) is not int or horas < 1:
+        raise ValueError("HORAS_VALIDACAO deve ser um inteiro positivo")
+    fim = min(datetime.strptime(config["PER_FIM"], formato), inicio + timedelta(hours=horas - 1))
     if fim < inicio:
         raise ValueError("PER_FIM deve ser igual ou posterior a PER_INI")
-    print(f"Validação de {inicio:{formato}} a {fim:{formato}}")
+    campo("Período de validação", f"{inicio:{formato}} a {fim:{formato}}")
     return {
         **sistema,
         "config": {**config, "PER_FIM": fim.strftime(formato)},
@@ -32,6 +38,7 @@ def _reduzir_horizonte(sistema):
 
 def executar_estudo(pasta, config, saidas):
     with abrir_logs(saidas, config) as logs:
+        mensagem("ETAPA", "Lendo cadastros e séries de entrada.")
         sistema = read_data.carregar_sistema(pasta, config, saidas=saidas)
         _resolver(sistema, saidas, *logs)
 
@@ -42,16 +49,46 @@ def executar_despacho(sistema, saidas=Path("Saidas")):
         _resolver(sistema, saidas, *logs)
 
 
-def _resolver_com_areas(solver, m):
+def _opcoes(solver):
+    return solver.highs_options if isinstance(solver, Highs) else solver.options
+
+
+def _solucionar(solver, m):
+    if isinstance(solver, Highs):
+        # A interface nativa evita materializar uma segunda solução de mais de
+        # um milhão de entradas em dicionários de nomes de variáveis e linhas.
+        solver.config.load_solution = False
+        resultado = solver.solve(m)
+        status = resultado.termination_condition.name
+        if status == "optimal":
+            solver.load_vars()
+            if hasattr(m, "dual"):
+                linhas = list(m.power_bal.values())
+                if hasattr(m, "hydro_target"):
+                    linhas.extend(m.hydro_target.values())
+                m.dual.update(solver.get_duals(linhas))
+        return status
+    resultado = solver.solve(m, tee=False, load_solutions=False)
+    status = str(resultado.solver.termination_condition)
+    if status == "optimal":
+        m.solutions.load_from(resultado)
+    return status
+
+
+def _resolver_com_areas(solver, m, metodo_lp="choose"):
     """Usa o PL quando seu ótimo já respeita o piso de área; senão resolve os ramos inteiros."""
-    ramos = m.area_evap_positiva
+    ramos = getattr(m, "area_evap_positiva", {})
+    opcoes = _opcoes(solver)
+    opcoes["solver"] = metodo_lp
+    if hasattr(m, "dual"):
+        m.del_component(m.dual)
     if len(ramos):
         for ramo in ramos.values():
+            ramo.unfix()
             ramo.domain = UnitInterval
-        resultado = solver.solve(m, tee=False, load_solutions=False)
-        if resultado.solver.termination_condition != TerminationCondition.optimal:
-            return resultado
-        m.solutions.load_from(resultado)
+        status = _solucionar(solver, m)
+        if status != "optimal":
+            return status
         tangentes = {k: value(expr) for k, expr in m.area_evap_tangente.items()}
         if all(abs(value(m.area_evap_recortada[k]) - max(0, a)) <= 1e-7
                for k, a in tangentes.items()):
@@ -59,17 +96,19 @@ def _resolver_com_areas(solver, m):
                 ramo.fix(int(tangentes[k] > 0))
         else:
             for ramo in ramos.values():
+                ramo.unfix()
                 ramo.domain = Binary
-            resultado = solver.solve(m, tee=False, load_solutions=False)
-            if resultado.solver.termination_condition != TerminationCondition.optimal:
-                return resultado
-            m.solutions.load_from(resultado)
+            opcoes["solver"] = "choose"
+            status = _solucionar(solver, m)
+            if status != "optimal":
+                return status
             for ramo in ramos.values():
                 ramo.fix(round(ramo.value))
                 ramo.domain = UnitInterval
     # Com os ramos ótimos fixados, o PL fornece também os duais usados nos relatórios.
     m.dual = Suffix(direction=Suffix.IMPORT)
-    return solver.solve(m, tee=False, load_solutions=False)
+    opcoes["solver"] = metodo_lp
+    return _solucionar(solver, m)
 
 
 def _resolver(sistema, saidas, highs, inviabilidades):
@@ -78,42 +117,79 @@ def _resolver(sistema, saidas, highs, inviabilidades):
     if validacao:
         sistema = _reduzir_horizonte(sistema)
     config = sistema["config"]
-    solver = SolverFactory(config["SOLVER"])
-    solver.options["threads"] = config["NUMERO_THREADS"]
-    solver.options["presolve"] = "choose"
-    configurar_log_solver(solver, highs)
+    metodo_lp = config.get("METODO_LP", "choose")
+    if metodo_lp not in ("choose", "ipm", "simplex"):
+        raise ValueError("METODO_LP deve ser choose, ipm ou simplex")
     print(f"Solver: {config['SOLVER']} | Horizonte: {config['PER_INI']} a {config['PER_FIM']}", file=highs)
-    if config["HABILITA_CROSSOVER"]:
-        solver.options["run_crossover"] = "choose"
 
-    for com_folgas in (False, True):
+    apenas_folgas = config.get("MODO_APENAS_FOLGAS", False)
+    for com_folgas in ((True,) if apenas_folgas else (False, True)):
         tentativa = "com_folgas" if com_folgas else "sem_folgas"
         print(f"\n=== Despacho {tentativa.replace('_', ' ')} ===", file=highs)
-        print("Reconstruindo modelo com folgas." if com_folgas else "Construindo modelo.")
+        mensagem("ETAPA", "Montando o modelo com folgas nas restrições declaradas." if com_folgas else "Montando o modelo de despacho.")
         m = model.build(sistema, add_slack=com_folgas)
-        if config["SALVAR_MODELO_TXT"] and not com_folgas:
+        solver = Highs() if config["SOLVER"] == "appsi_highs" else SolverFactory(config["SOLVER"])
+        opcoes = _opcoes(solver)
+        opcoes["threads"] = config["NUMERO_THREADS"]
+        opcoes["presolve"] = "choose"
+        if hasattr(solver, "update_config"):
+            solver.update_config.treat_fixed_vars_as_params = False
+        configurar_log_solver(solver, highs)
+        opcoes["run_crossover"] = "choose" if config["HABILITA_CROSSOVER"] else "off"
+        if config["SALVAR_MODELO_TXT"] and (apenas_folgas or not com_folgas):
             with (saidas / "model.txt").open("w") as arquivo:
                 m.pprint(ostream=arquivo)
 
-        print("Resolvendo despacho com folgas." if com_folgas else "Resolvendo despacho.")
-        resultado = _resolver_com_areas(solver, m)
-        status = resultado.solver.termination_condition
+        mensagem("ETAPA", f"Otimizando o despacho de {len(m.T)} h com {config['SOLVER']}.")
+        status = _resolver_com_areas(solver, m, metodo_lp)
+        if (apenas_folgas or not com_folgas) and status == "infeasible":
+            if not com_folgas:
+                mensagem("AVISO", "Despacho original inviável. Iniciando tentativa com folgas.")
+            for uhe, hora, falta in faltas_em_cabeceiras(m):
+                registrar(inviabilidades, "falta_minima_cabeceira", COD=uhe,
+                          primeira_hora=hora.isoformat(), volume_minimo_faltante_hm3=round(falta, 6))
+        if (com_folgas and config.get("HABILITA_FOLGAS_BALANCOS", False)
+                and status == "infeasible"):
+            registrar(inviabilidades, "tentativa", tentativa=tentativa, termino=str(status))
+            tentativa = "diagnostico_balancos"
+            mensagem("AVISO", "Despacho operativo inviável. Abrindo folgas físicas com penalidade econômica.")
+            print("\n=== Despacho econômico com folgas físicas ===", file=highs)
+            abrir_folgas_balancos(m, sistema["penalidades"])
+            registrar(inviabilidades, "penalidade_fisica", custo_unitario_rs=m.custo_unitario_fisico)
+            if hasattr(solver, "set_instance"):
+                # Todos os balanços mudaram. Reimportar evita remover/reindexar
+                # as linhas e colunas individualmente no adaptador persistente.
+                solver.set_instance(m)
+            status = _resolver_com_areas(solver, m, metodo_lp)
         print(f"Término: {status}", file=highs)
         registrar(inviabilidades, "tentativa", tentativa=tentativa, termino=str(status))
-        print(f"Status da solução: {status}")
-        if status == TerminationCondition.optimal:
-            m.solutions.load_from(resultado)
+        if status == "optimal":
             total = registrar_violacoes(inviabilidades, m, sistema) if com_folgas else 0
+            if hasattr(m, "pen_fisica"):
+                registrar(inviabilidades, "custo_folgas_fisicas", valor_rs=value(m.pen_fisica))
             registrar(inviabilidades, "resumo", tentativa=tentativa, termino=str(status),
                       violacoes=total)
+            objetivo = f"{m.obj():,.2f}".translate(str.maketrans(".,", ",.")) + " mil R$"
             print(f"Objetivo (mil R$): {m.obj():.12g} | Violações: {total}", file=highs)
-            print(f"Valor da função objetivo: {m.obj():.2f} 1000 R$")
-            if validacao:
-                tipo = "com folgas" if com_folgas else "sem folgas"
-                print(f"Validação concluída: solução ótima {tipo} em {len(m.T)} hora(s) de estudo.")
-            else:
+            if not validacao or apenas_folgas:
+                mensagem("ETAPA", "Gravando os relatórios de saída.")
                 read_data.report(m, config, outpath=saidas)
+            modo = "Validação" if validacao else "Despacho"
+            if tentativa == "diagnostico_balancos":
+                mensagem("AVISO", f"{modo}: solução ótima de diagnóstico com folgas físicas.")
+            elif com_folgas:
+                mensagem("AVISO", f"{modo}: solução ótima com relaxamento das restrições declaradas.")
+            else:
+                mensagem("OK", f"{modo}: solução ótima sem folgas.")
+            campo("Horas de estudo", len(m.T))
+            campo("Função objetivo", objetivo)
+            campo("Violações", total)
+            campo("Logs da execução", f"{saidas} (highs.log e inviab.log)")
             return
+        if status != "infeasible":
+            raise RuntimeError(f"Despacho {tentativa}: {status}. O solver não comprovou inviabilidade.")
+        del solver, m
+        gc.collect()
 
     registrar(inviabilidades, "resumo", tentativa=tentativa, termino=str(status), violacoes=None)
     if validacao:

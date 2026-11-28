@@ -45,7 +45,7 @@ def _usos_consultivos(m, registros):
     m.quso = pyo.Param(m.uhe, m.T, initialize=vazoes, domain=pyo.Reals, default=0.0)
 
 
-def _hidreletricas(m, cadastro, iniciais):
+def _hidreletricas(m, cadastro, iniciais, aplicar_perdas=True):
     def coluna(nome):
         return {cod: uhe[nome] for cod, uhe in cadastro.items()}
 
@@ -71,14 +71,14 @@ def _hidreletricas(m, cadastro, iniciais):
     m.pcv = pyo.Param(m.uhe, initialize=coeficientes, domain=pyo.Any)
     m.jusmed = pyo.Param(m.uhe, initialize=coluna("CFUGAMED"), domain=pyo.Reals)
     m.prod = pyo.Param(m.uhe, initialize=coluna("PROD_ESP"), domain=dominio)
-    for cod, uhe in cadastro.items():
+    for cod, uhe in (cadastro.items() if aplicar_perdas else ()):
         tipo, perda = uhe.get("TIPO_PERDAS"), uhe.get("PERDAS")
         if tipo not in (1, 2):
             raise ValueError(f"cadastro_uhe.xlsx, UHE {cod}: TIPO_PERDAS inválido ({tipo}); use 1 (%) ou 2 (m)")
         if not isinstance(perda, Real) or not isfinite(perda) or perda < 0 or (tipo == 1 and perda > 100):
             raise ValueError(f"cadastro_uhe.xlsx, UHE {cod}: PERDAS={perda} inválido para TIPO_PERDAS={tipo}")
-    m.tipo_perdas = pyo.Param(m.uhe, initialize=coluna("TIPO_PERDAS"), within=pyo.Integers)
-    m.perdas = pyo.Param(m.uhe, initialize=coluna("PERDAS"), within=dominio)
+    m.tipo_perdas = pyo.Param(m.uhe, initialize=coluna("TIPO_PERDAS") if aplicar_perdas else 2, within=pyo.Integers)
+    m.perdas = pyo.Param(m.uhe, initialize=coluna("PERDAS") if aplicar_perdas else 0, within=dominio)
     m.v_util = pyo.Param(m.uhe, initialize=volume_util("VUTIL"), domain=dominio)
     m.v_meta = pyo.Param(m.uhe, initialize=volume_util("VMETA"), domain=dominio)
 
@@ -128,8 +128,9 @@ def create_params(model, sist):
     hidros = {cod: u for cod, u in sist["uhe"].items() if cod in model.uhe}
     termicas = {cod: u for cod, u in sist["ute"].items() if cod in model.ute}
     _series(model, sist)
-    _usos_consultivos(model, sist.get("usos_consultivos", ()))
-    _hidreletricas(model, hidros, sist["uhe_init"])
+    usos = sist.get("usos_consultivos", ()) if sist["config"].get("HABILITA_USOS_CONSULTIVOS", True) else ()
+    _usos_consultivos(model, usos)
+    _hidreletricas(model, hidros, sist["uhe_init"], sist["config"].get("HABILITA_PERDAS_HIDRAULICAS", True))
     _rede(model, sist, hidros, termicas)
 
     dominio = pyo.NonNegativeReals

@@ -19,9 +19,29 @@ def disc(path, format = "Excel"):
     else:
         return None   
 
-def demanda(path, format = "Excel"):
+def demanda(path, format = "Excel", sub=None):
     if format=="Excel":
-        return pd.read_excel(path, index_col="PER").to_dict("Index")
+        tabela = pd.read_excel(path, index_col="PER")
+        for mercado in (sub or {}).values():
+            arquivo = mercado.get("ARQUIVO_DEMANDA")
+            if mercado["TIPO"] != "REAL":
+                continue
+            nome = mercado["NOME"]
+            if arquivo:
+                serie = pd.read_excel(path.parent / arquivo, usecols=["PER", nome], index_col="PER")[nome]
+            else:
+                arquivo = Path(path).name
+                if nome not in tabela:
+                    raise ValueError(f"{arquivo}: coluna de demanda ausente para {nome}")
+                serie = tabela[nome]
+            if not serie.index.is_unique:
+                raise ValueError(f"{arquivo}: horário duplicado na demanda de {nome}")
+            carga = pd.to_numeric(serie.reindex(tabela.index), errors="coerce")
+            invalidos = carga.isna() | (carga < 0) | (carga == float("inf"))
+            if invalidos.any():
+                raise ValueError(f"{arquivo}: demanda ausente ou inválida para {nome} em {carga.index[invalidos][0]}")
+            tabela[nome] = carga
+        return tabela.to_dict("Index")
     else:
         return None
 
@@ -50,19 +70,29 @@ def ute_data(datafile, print_ute = False) -> dict:
 def unsi(path,format = "Excel",sub = {}):
     sub_list = []
     for _, s in sub.items():
-        if s["TIPO"] == "REAL":
+        if s["TIPO"] == "REAL" and s.get("HABILITA_UNSI", True):
             sub_list.append(s["NOME"])
     data = {}
     for s in sub_list:    
         if format=="Excel":
-            data[s] = pd.read_excel(path).to_dict("Records")
+            data[s] = pd.read_excel(path, sheet_name=s).to_dict("Records")
         else:
             return None
     return data
 
 def uhe_init(path, format = "Excel"):
     if format=="Excel":
-        return pd.read_excel(path, index_col="COD").to_dict("Index")
+        campo = "HABILITA_EVAPORACAO"
+        tabela = pd.read_excel(path, index_col="COD", dtype={campo: object})
+        if campo in tabela:
+            flags = {"true": True, "verdadeiro": True, "1": True,
+                     "false": False, "falso": False, "0": False}
+            for codigo, valor in tabela[campo].items():
+                chave = str(valor).strip().lower()
+                if chave not in flags:
+                    raise ValueError(f"hidro_init.xlsx, UHE {codigo}: informe VERDADEIRO ou FALSO em {campo}")
+                tabela.at[codigo, campo] = flags[chave]
+        return tabela.to_dict("index")
     else:
         return None
 
@@ -97,7 +127,12 @@ def report(m,config, outpath = "./Saidas"):
                 "qvert": pyo.value(m.s[i,t]),
                 "qdesv": pyo.value(m.dv[i,t]),
                 "qbomb": pyo.value(m.b[i,t]),
-                "ghidro": pyo.value(m.gh[i,t])
+                "ghidro": pyo.value(m.gh[i,t]),
+                **({"folga_agua_adicionada": pyo.value(m.agua_adicionada[i, t]),
+                    "folga_agua_retirada": pyo.value(m.agua_retirada[i, t]),
+                    "qevap_calculada": pyo.value(m.qevap_calculada[i, t]) if (i,t) in m.qevap_calculada else 0.0,
+                    "folga_evaporacao": pyo.value(m.folga_evaporacao[i, t]) if (i,t) in m.folga_evaporacao else 0.0}
+                   if hasattr(m, "agua_adicionada") else {}),
             })
     
     df_hidro = pd.DataFrame(hidro_rows)
@@ -142,7 +177,7 @@ def report(m,config, outpath = "./Saidas"):
             cmo_rows.append({
                 "submercado": s,
                 "hora": t,
-                "cmo": m.dual[m.power_bal[s,t]] * 1000
+                "cmo": m.dual[m.power_bal[s,t]] * 1000 if hasattr(m, "dual") else None
             })
 
     df_cmo = pd.DataFrame(cmo_rows)
@@ -205,14 +240,15 @@ def report(m,config, outpath = "./Saidas"):
                 "deficit": deficit,
                 "demanda": demanda,
                 "curtail": curtail,
-                "demanda_liq": demanda_liq 
+                "demanda_liq": demanda_liq,
+                **({"folga_energia_adicionada": pyo.value(m.energia_adicionada[s, t]),
+                    "folga_energia_retirada": pyo.value(m.energia_retirada[s, t])}
+                   if hasattr(m, "energia_adicionada") else {}),
             })
 
     df = pd.DataFrame(rows)
 
     df.to_excel(f"{outpath}/balanco_submercado.xlsx", index=False)   
-    print("✔ Relatórios salvos em:", outpath)
-    print("")
     return None         
 
 
@@ -269,6 +305,20 @@ def ler_usos_consultivos(caminho, usinas):
     return registros
 
 
+def ler_penalidades(caminho):
+    with caminho.open(encoding="utf-8") as arquivo:
+        valores = yaml.safe_load(arquivo)
+    for chave in ("DEFICIT", "VERTIMENTO", "FATOR_FOLGA_FISICA"):
+        if not isinstance(valores, dict) or chave not in valores:
+            raise ValueError(f"{caminho.name}: chave obrigatória ausente: {chave}")
+        valor = valores[chave]
+        if type(valor) not in (int, float) or not isfinite(valor) or valor < 0:
+            raise ValueError(f"{caminho.name}: {chave} deve ser um número finito maior ou igual a zero")
+    if valores["FATOR_FOLGA_FISICA"] <= 1:
+        raise ValueError(f"{caminho.name}: FATOR_FOLGA_FISICA deve ser maior que 1")
+    return valores
+
+
 def carregar_sistema(pasta, config, saidas=Path("Saidas")):
     """Reúne os dados do estudo e identifica as ligações entre usinas simuladas."""
     entradas = pasta / "Dados de Entrada"
@@ -281,6 +331,7 @@ def carregar_sistema(pasta, config, saidas=Path("Saidas")):
         chave: parse_yaml(pasta / "sistema" / f"{nome}.yaml")
         for chave, nome in arquivos_yaml.items()
     }
+    sistema["penalidades"] = ler_penalidades(pasta / "sistema" / "penalidades.yaml")
     for chave, habilitada in (("hidr_res", "HABILITA_RES_HIDRO"), ("elec_res", "HABILITA_RES_ELETR")):
         if config[habilitada]:
             caminho = entradas / f"{arquivos_yaml[chave]}.xlsx"
@@ -300,11 +351,12 @@ def carregar_sistema(pasta, config, saidas=Path("Saidas")):
         "config": config,
         "uhe": cadastro,
         "uhe_init": hidro_init,
-        "usos_consultivos": ler_usos_consultivos(entradas / "usos_consultivos.xlsx", hidro_init),
+        "usos_consultivos": (ler_usos_consultivos(entradas / "usos_consultivos.xlsx", hidro_init)
+                             if config.get("HABILITA_USOS_CONSULTIVOS", True) else []),
         "montantes": montantes,
         "ute": ute_data(entradas / "cadastro_ute.xlsx"),
         "ute_init": ute_init(entradas / "term_init.xlsx"),
-        "demanda": demanda(entradas / "demanda.xlsx"),
+        "demanda": demanda(entradas / "demanda.xlsx", sub=sistema["sub"]),
         "renovaveis": unsi(entradas / "renovaveis.xlsx", sub=sistema["sub"]),
         "vazoes": vazoes(entradas / "vazoes.xlsx"),
         "defluencias": vazoes(entradas / "defluencias.xlsx"),

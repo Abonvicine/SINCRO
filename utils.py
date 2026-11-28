@@ -142,4 +142,3 @@ def write_upstream_txt(montante_dict, filepath):
         f.write("Chave (usina) -> Lista de afluentes simulados\n\n")
         for u in sorted(montante_dict.keys()):
             f.write(f"{u}: {montante_dict[u]}\n")
-    print(f"Arquivo de configuração hidraulica salvo em: {filepath}")

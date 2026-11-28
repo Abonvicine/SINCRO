@@ -11,6 +11,9 @@
   "01>12":
     NOME: -RSE
     LIM: 99999
+  "01>50":
+    NOME: SUDESTE-ANDE
+    LIM: 99999
 
 2:
   "02>12":
@@ -47,6 +50,11 @@
     LIM: 99999
   "12>02":
     NOME: RSUL
+    LIM: 99999
+
+50:
+  "50>01":
+    NOME: FZZIN
     LIM: 99999
 
 

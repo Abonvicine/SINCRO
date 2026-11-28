@@ -18,7 +18,10 @@ def build(sist, add_slack=False):
     create_sets(model, sist)
     create_params(model, sist)
     create_var(model, sist)
-    criar_evaporacao(model, sist)
+    if config.get("HABILITA_EVAPORACAO", True):
+        criar_evaporacao(model, sist)
+    else:
+        model.qevap = pyo.Param(model.uhe, model.T, default=0.0)
     create_physical_constraints(model)
     create_operative_constraints(model, sist)
 
@@ -31,5 +34,5 @@ def build(sist, add_slack=False):
     if config["HABILITA_FCF"]:
         create_future_cost_constraint(model, sist)
 
-    create_objective(model, add_slack)
+    create_objective(model, add_slack, sist["penalidades"])
     return model

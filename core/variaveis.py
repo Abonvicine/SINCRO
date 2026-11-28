@@ -6,7 +6,8 @@ import pyomo.environ as pyo
 def create_var(model, sist):
     dominio = pyo.NonNegativeReals
     model.v = pyo.Var(model.uhe, model.T, domain=dominio, bounds=(0, 99999))
-    model.q_maq = pyo.Var(model.uhe, model.len_vec, model.T, domain=dominio, bounds=(0, 99999))
+    model.q_maq = pyo.Var(model.uhe, model.len_vec, model.T, domain=dominio,
+                          bounds=(0, 99999), dense=False, initialize=0)
     model.s = pyo.Var(model.uhe, model.T, domain=dominio, bounds=(0, 99999))
     model.dv = pyo.Var(model.uhe, model.T, domain=dominio, bounds=(0, 0))
     model.b = pyo.Var(model.uhe, model.T, domain=dominio, bounds=(0, 0))
@@ -38,7 +39,7 @@ def create_var(model, sist):
             model.b[uhe, hora].setub(bomba["QMAX"])
 
     def turbinamento(m, uhe, t):
-        return sum(m.q_maq[uhe, i, t] * m.maq[uhe, i] for i in m.len_vec)
+        return sum(m.q_maq[uhe, i, t] * m.maq[uhe, i] for i in m.len_vec if m.maq[uhe, i])
 
     def defluencia(m, uhe, t):
         if t < m.T.first():
@@ -67,6 +68,8 @@ def _producao_hidreletrica(model, modo):
             return _cota_montante(m, uhe, m.v[uhe, t])
 
         def geracao_grupo(m, uhe, i, t):
+            if not m.maq[uhe, i]:
+                return 0.0
             queda = queda_liquida(m, uhe, m.hmont[uhe, t] - m.jusmed[uhe])
             return m.prod[uhe] * queda * m.q_maq[uhe, i, t] * m.maq[uhe, i]
 
@@ -80,6 +83,8 @@ def _producao_hidreletrica(model, modo):
         model.prod_const = pyo.Expression(model.uhe, rule=produtividade)
 
         def geracao_grupo(m, uhe, i, t):
+            if not m.maq[uhe, i]:
+                return 0.0
             return m.prod_const[uhe] * m.q_maq[uhe, i, t] * m.maq[uhe, i]
 
     def geracao_total(m, uhe, t):

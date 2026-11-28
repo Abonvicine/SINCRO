@@ -2,19 +2,22 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>SINCRO · View</title><link rel="stylesheet" href="/view.css"><script defer src="/view.js"></script>
+  <title>SINCRO · Resultados da operação</title><link rel="icon" href="/favicon.png"><link rel="stylesheet" href="/view.css"><script defer src="/execution.js"></script><script defer src="/cascata.js"></script><script defer src="/view.js"></script>
 </head>
 <body>
-  <header><div class="brand"><i aria-hidden="true">≋</i> SINCRO <span>View</span></div><span class="local"><b></b> Painel local</span></header>
+  <header><div class="brand"><img src="/sincro.svg" alt="SINCRO"><span>Resultados da operação</span></div><span class="local"><b></b> Painel local</span></header>
   <div class="layout">
     <aside><h2>Estudos</h2><div class="study"><span class="dot"></span><div><small>Principal</small><strong id="nameA">Saidas</strong></div></div>
       <label class="folder">Escolher pasta<input id="fileA" type="file" webkitdirectory multiple></label>
       <div class="study second"><span class="dot orange"></span><div><small>Referência</small><strong id="nameB">Nenhuma selecionada</strong></div></div>
       <label class="folder">Escolher referência<input id="fileB" type="file" webkitdirectory multiple></label>
       <button id="clearB" class="link" hidden>Remover referência</button>
-      <h2 class="navTitle">Relatórios</h2><nav id="reports" aria-label="Relatórios"></nav>
+      <h2 class="navTitle">Caso</h2><nav id="caseNav" aria-label="Execução do caso"></nav>
+      <h2 class="navTitle">Operação</h2><nav id="reports" aria-label="Relatórios"></nav>
+      <h2 class="navTitle">Validação de entradas</h2><nav id="inputs" aria-label="Dados de entrada"></nav>
     </aside>
-    <main><div class="heading"><div><small class="eyebrow">RESULTADOS DO DESPACHO</small><h1 id="title">Balanço por submercado</h1></div></div>
+    <main><div class="heading"><div><small class="eyebrow" id="caseHeading">Estudo principal</small><h1 id="title">Balanço por submercado</h1></div></div>
+      <div id="detail" hidden></div>
       <div class="filters">
         <label>Indicador<select id="metric"></select></label><label><span id="entityLabel">Submercado</span><select id="entity"></select></label>
         <label>De<input id="start" type="date"></label><label>Até<input id="end" type="date"></label>
@@ -22,6 +25,7 @@
       </div>
       <p id="status" role="status"></p>
       <section id="results" hidden>
+        <section id="mix" class="panel" hidden></section>
         <div id="cards" class="cards"></div>
         <section class="panel"><div class="panelHead"><div><h2 id="chartTitle">Evolução horária</h2><small id="chartInfo"></small></div><div id="legend"></div></div>
           <div class="plot"><canvas id="chart" aria-label="Série horária; valores detalhados na tabela a seguir"></canvas><output id="tip" hidden></output></div>

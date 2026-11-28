@@ -7,6 +7,11 @@ const reports = {
   intercambio: ["Intercâmbios", "intercambio.xlsx", "Fluxo"]
 };
 const metrics = {
+  carga:["Demanda prevista","MW"], afluencia:["Vazão incremental","m³/s"], historico:["Defluência histórica","m³/s"],
+  custo_horario:["Custo variável horário","R$"],
+  qevap_calculada:["Evaporação calculada antes da folga","m³/s"], folga_evaporacao:["Ajuste de evaporação","m³/s"],
+  folga_agua_adicionada:["Água adicionada no diagnóstico","m³/s"], folga_agua_retirada:["Água retirada no diagnóstico","m³/s"],
+  folga_energia_adicionada:["Energia adicionada no diagnóstico","MW"], folga_energia_retirada:["Energia retirada no diagnóstico","MW"],
   demanda:["Demanda","MW"], gh:["Geração hidráulica","MW"], gt:["Geração térmica","MW"],
   ren:["Geração renovável","MW"], deficit:["Déficit","MW"], curtail:["Corte de geração renovável","MW"],
   interc_net:["Intercâmbio líquido","MW"], demanda_liq:["Demanda líquida","MW"], cmo:["CMO","R$/MWh"],
@@ -21,8 +26,29 @@ const $ = id => document.getElementById(id);
 const fmt = new Intl.NumberFormat("pt-BR", {maximumFractionDigits:2});
 const number = x => x == null ? "—" : fmt.format(x);
 const dateText = t => t.slice(8,10)+"/"+t.slice(5,7)+"/"+t.slice(0,4)+" "+t.slice(11,16);
-const markets = {1:"Sudeste",2:"Sul",3:"Nordeste",4:"Norte"};
+const markets = {1:"Sudeste",2:"Sul",3:"Nordeste",4:"Norte",50:"ANDE"};
 const selected = {A:null, B:null};
+const inputs = {
+  carga:["Demanda prevista","demanda.xlsx","Submercado"],
+  oferta:["Oferta renovável","renovaveis.xlsx","Submercado"],
+  afluencia:["Afluências","vazoes.xlsx","UHE"],
+  historico:["Defluências históricas","defluencias.xlsx","UHE"]
+};
+const plants={UHE:{},UTE:{}}, catalogErrors={};
+function plantLabel(type,code){
+  const name=plants[type]?.[code];
+  return type+" "+code+(name?" · "+name:"");
+}
+async function readInput(key){
+  const r=await fetch("/api/entrada/"+key);
+  if(!r.ok)throw Error(await r.text());return r.json();
+}
+const catalogsReady=Promise.all(Object.keys(plants).map(async type=>{
+  try{plants[type]=await readInput(type);}catch(e){catalogErrors[type]=e.message;}
+}));
+function comparing(){return Boolean(selected.B && !inputs[report]);}
+function principal(){return inputs[report]?"Entrada":"Principal";}
+function metricInfo(key){return report==="oferta"?[key,"MW"]:metrics[key];}
 let report = "balanco", dataA, dataB, selectedRows = [], page = 0, generation = 0;
 const pageSize = 12;
 function node(tag, text, cls) {
@@ -36,8 +62,8 @@ function options(el, items, label) {
   el.replaceChildren(...items.map(item => new Option(label(item),item)));
   if (items.includes(previous)) el.value = previous;
 }
-function study(name, available, files=null) {
-  return {name,available,files,cache:new Map()};
+function study(name, available, files=null, inventory=[]) {
+  return {name,available,files,inventory,cache:new Map()};
 }
 async function load(s, key) {
   if (!s || !s.available.includes(key)) return null;
@@ -53,17 +79,33 @@ async function load(s, key) {
 async function changeReport() {
   const token = ++generation;
   $("results").hidden = true; $("status").textContent = "Lendo resultados…";
-  $("title").textContent = reports[report][0]; $("entityLabel").textContent = reports[report][2];
+  dataA=dataB=null;
+  const input=inputs[report], info=input || reports[report];
+  $("caseHeading").textContent=input?"Dados de Entrada / "+input[1]:report==="usinas"?"Cadastros atuais do projeto":selected.A?.name || "Estudo principal";
+  $("detail").replaceChildren();
+  $("detail").hidden=!caseViews[report];
+  document.querySelector(".filters").hidden=Boolean(caseViews[report]);
+  $("title").textContent = caseViews[report] || info[0];
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.key===report));
   try {
-    const [a,b] = await Promise.all([load(selected.A,report), load(selected.B,report)]);
+    await catalogsReady;
+    if(token!==generation)return;
+    if(caseViews[report]){
+      await showCase(report, token);
+      return;
+    }
+    $("entityLabel").textContent = info[2];
+    const [a,b] = input ? [await readInput(report),null] : await Promise.all([load(selected.A,report), load(selected.B,report)]);
     if (token !== generation) return;
     dataA=a; dataB=b;
     if (!a && !b) {options($("metric"),[],String);options($("entity"),[],String);throw Error("Relatório ausente. Escolha uma pasta com "+reports[report][1]+".");}
     const keys = [...new Set([...(a?.columns||[]),...(b?.columns||[])])];
     const entities = [...new Set([...Object.keys(a?.groups||{}),...Object.keys(b?.groups||{})])].sort((x,y)=>x.localeCompare(y,"pt-BR",{numeric:true}));
-    options($("metric"), keys, k=>metrics[k][0]);
-    options($("entity"), entities, k=>report==="balanco" || report==="cmo" ? (markets[k] || "Submercado "+k) : (report==="intercambio" ? k : reports[report][2]+" "+k));
+    options($("metric"), keys, k=>metricInfo(k)[0]);
+    options($("entity"), entities, k=>{
+      if(info[2] in plants)return plantLabel(info[2],k);
+      return report==="balanco" || report==="cmo" ? (markets[k] || "Submercado "+k) : k;
+    });
     refresh();
   } catch (e) {if(token===generation) $("status").textContent=e.message;}
 }
@@ -79,12 +121,19 @@ function refresh() {
     t,x:Date.parse(t+"Z"),a:a[t]?.[colA] ?? null,b:b[t]?.[colB] ?? null
   }));
   const notes=[];
-  if (selected.B && (!Object.keys(a).length || !Object.keys(b).length)) notes.push("Indicador ou entidade ausente em um dos estudos.");
+  if (comparing() && (!Object.keys(a).length || !Object.keys(b).length)) notes.push("Indicador ou entidade ausente em um dos estudos.");
+  if(inputs[report] && selectedRows.length){
+    const missing=selectedRows.filter(r=>r.a==null).length;
+    const gaps=selectedRows.slice(1).reduce((n,r,i)=>n+Math.max(0,Math.floor((r.x-selectedRows[i].x)/3600000)-1),0);
+    if(missing || gaps)notes.push(missing+" valores em branco · "+gaps+" horários ausentes entre os registros exibidos.");
+  }
   if (start && end && start>end) notes.push("A data inicial é posterior à data final.");
   else if (!selectedRows.length) notes.push("Nenhuma hora disponível no período selecionado.");
   $("status").textContent=notes.join(" "); $("results").hidden=!selectedRows.length;
   if (!selectedRows.length) return;
-  const [label,unit]=metrics[key];
+  const [label,unit]=metricInfo(key);
+  $("mix").hidden=report!=="balanco";
+  if(report==="balanco")renderMix(entity,start,end);
   $("chartTitle").textContent=label+" · "+unit;
   $("chartInfo").textContent=dateText(selectedRows[0].t)+" — "+dateText(selectedRows.at(-1).t);
   const cards=$("cards"); cards.replaceChildren();
@@ -97,19 +146,19 @@ function refresh() {
   ["Média horária","Mínimo","Máximo"].forEach((name,i)=>{
     const card=node("div",null,"card");
     card.append(node("small",name+" · "+unit),node("strong",number(sa[i])));
-    if(selected.B) card.append(node("small","Referência: "+number(sb[i])));
+    if(comparing()) card.append(node("small","Referência: "+number(sb[i])));
     cards.append(card);
   });
   $("legend").replaceChildren();
-  for(const [side,label] of [["A","Principal"],["B","Referência"]]){
-    if(!selected[side])continue;
+  for(const [side,label] of [["A",principal()],["B","Referência"]]){
+    if(side==="B"&&!comparing())continue;
     const el=node("span");el.append(node("i",null,side==="A"?"stroke":"stroke ref"),document.createTextNode(label));$("legend").append(el);
   }
   renderTable(); draw();
 }
 function renderTable(){
-  const compare=Boolean(selected.B),unit=metrics[$("metric").value][1],hd=node("tr");
-  ["Data e hora","Principal ("+unit+")",...(compare?["Referência ("+unit+")","Diferença A − B ("+unit+")"]:[])].forEach(x=>hd.append(node("th",x)));
+  const compare=comparing(),unit=metricInfo($("metric").value)[1],hd=node("tr");
+  ["Data e hora",principal()+" ("+unit+")",...(compare?["Referência ("+unit+")","Diferença A − B ("+unit+")"]:[])].forEach(x=>hd.append(node("th",x)));
   $("thead").replaceChildren(hd);
   const rows=selectedRows.slice(page*pageSize,(page+1)*pageSize).map(r=>{
     const tr=node("tr");const values=[dateText(r.t),number(r.a)];
@@ -138,7 +187,7 @@ function draw(){
   for(let i=0;i<=4;i++){const yy=top+(bot-top)*i/4;ctx.strokeStyle="#dde7e2";ctx.beginPath();ctx.moveTo(l,yy);ctx.lineTo(r,yy);ctx.stroke();ctx.fillText(axis.format(hi-(hi-lo)*i/4),l-8,yy+4);}
   const nt=Math.min(selectedRows.length,w<480?3:6);
   for(let i=0;i<nt;i++){const p=selectedRows[Math.round(i*(selectedRows.length-1)/Math.max(1,nt-1))];ctx.textAlign=i===0?"left":i===nt-1?"right":"center";ctx.fillText(dateText(p.t).slice(0,5)+" "+p.t.slice(11,16),x(p.x),bot+20);}
-  for(const [side,color] of [["a","#087569"],["b","#ae5224"]]){
+  for(const [side,color] of [["a","#165c85"],["b","#d90050"]]){
     ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=2;ctx.setLineDash(side==="b"?[6,3]:[]);ctx.beginPath();let previous=null;
     for(let i=0;i<selectedRows.length;i++){const p=selectedRows[i];if(p[side]==null){previous=null;continue;}
       if(previous==null || p.x-previous>3600000) ctx.moveTo(x(p.x),y(p[side])); else ctx.lineTo(x(p.x),y(p[side]));
@@ -152,7 +201,7 @@ $("chart").onpointermove=e=>{
   if(!selectedRows.length)return;const target=xFromPixel(e.offsetX);
   let lo=0,hi=selectedRows.length-1;while(lo<hi){const mid=(lo+hi)>>1;if(selectedRows[mid].x<target)lo=mid+1;else hi=mid;}
   const p=lo && target-selectedRows[lo-1].x<selectedRows[lo].x-target ? selectedRows[lo-1]:selectedRows[lo];
-  const tip=$("tip");tip.hidden=false;tip.textContent=dateText(p.t)+"\nPrincipal: "+number(p.a)+(selected.B?"\nReferência: "+number(p.b):"");
+  const tip=$("tip");tip.hidden=false;tip.textContent=dateText(p.t)+"\n"+principal()+": "+number(p.a)+(comparing()?"\nReferência: "+number(p.b):"");
   tip.style.left=Math.max(0,Math.min(e.offsetX+12,$("chart").clientWidth-tip.offsetWidth))+"px";tip.style.top="10px";
 };
 $("chart").onpointerleave=()=>$("tip").hidden=true;
@@ -166,10 +215,11 @@ for(const side of ["A","B"]){
     const files=[...e.target.files];e.target.value="";if(!files.length)return;
     const lookup=new Map(files.filter(f=>f.webkitRelativePath.split("/").length===2).map(f=>[f.name.toLowerCase(),f]));
     const found=new Map();for(const [key,info] of Object.entries(reports))if(lookup.has(info[1]))found.set(key,lookup.get(info[1]));
-    if(!found.size){$("status").textContent="A pasta escolhida não contém relatórios horários reconhecidos.";return;}
-    const name=files[0].webkitRelativePath.split("/")[0];selected[side]=study(name,[...found.keys()],found);$("name"+side).textContent=name;
+    const inventory=[...lookup.values()].map(file=>({name:file.name,modified:file.lastModified,size:file.size,file}));
+    if(!found.size && !lookup.has("highs.log") && !lookup.has("inviab.log") && !lookup.has("upstreams.txt") && !lookup.has("valor_agua.xlsx") && !lookup.has("uhe_modif.xlsx")){$("status").textContent="A pasta escolhida não contém saídas reconhecidas.";return;}
+    const name=files[0].webkitRelativePath.split("/")[0];selected[side]=study(name,[...found.keys()],found,inventory);$("name"+side).textContent=name;
     if(side==="B")$("clearB").hidden=false;
-    if(!selected.A?.available.includes(report) && !selected.B?.available.includes(report))report=found.keys().next().value;
+    if(!inputs[report] && !caseViews[report] && !selected.A?.available.includes(report) && !selected.B?.available.includes(report))report=found.keys().next().value || "execucao";
     changeReport();
   };
 }
@@ -177,7 +227,13 @@ $("clearB").onclick=()=>{selected.B=null;$("nameB").textContent="Nenhuma selecio
 for(const [key,info] of Object.entries(reports)){
   const button=node("button",info[0]);button.dataset.key=key;button.onclick=()=>{report=key;changeReport();};$("reports").append(button);
 }
+for(const [key,label] of Object.entries(caseViews)){
+  const button=node("button",label);button.dataset.key=key;button.onclick=()=>{report=key;changeReport();};$(key==="usinas"?"inputs":"caseNav").append(button);
+}
+for(const [key,[label]] of Object.entries(inputs)){
+  const button=node("button",label);button.dataset.key=key;button.onclick=()=>{report=key;changeReport();};$("inputs").append(button);
+}
 (async()=>{
-  try{const r=await fetch("/api/estudo");if(!r.ok)throw Error("Falha ao abrir o estudo local.");const info=await r.json();selected.A=study(info.name,info.reports);$("nameA").textContent=info.name;if(info.reports.length)report=info.reports[0];await changeReport();}
+  try{const r=await fetch("/api/estudo");if(!r.ok)throw Error("Falha ao abrir o estudo local.");const info=await r.json();selected.A=study(info.name,info.reports,null,info.files);$("nameA").textContent=info.name;report=info.reports[0] || "execucao";await changeReport();}
   catch(e){$("status").textContent=e.message;}
 })();
