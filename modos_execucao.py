@@ -6,6 +6,7 @@ from pyomo.contrib.appsi.solvers import Highs
 from pyomo.environ import Binary, SolverFactory, Suffix, UnitInterval, value
 
 from core import model
+from core.engolimento import atualizar_limites_locais, recalcular_limites
 from core.diagnostico import abrir_folgas_balancos, faltas_em_cabeceiras
 import read_data
 from terminal import campo, mensagem
@@ -111,6 +112,29 @@ def _resolver_com_areas(solver, m, metodo_lp="choose"):
     return _solucionar(solver, m)
 
 
+def _resolver_com_engolimento(solver, m, metodo_lp, log):
+    if not hasattr(m, "qmax_maq"):
+        return _resolver_com_areas(solver, m, metodo_lp)
+    usa_curvas = hasattr(m, "curvas_jus")
+    max_iter = 100 if usa_curvas else 20
+    for iteracao in range(1, max_iter + 1):
+        status = _resolver_com_areas(solver, m, metodo_lp)
+        if status != "optimal":
+            return status
+        novos, desvio = recalcular_limites(m)
+        print(f"Engolimento {iteracao}: desvio máximo por UHE/hora {desvio:.6g} m³/s", file=log, flush=True)
+        if desvio <= 0.1:
+            return status
+        if hasattr(m, "grad_eng"):
+            atualizar_limites_locais(m)
+            continue
+        for chave, limite in novos.items():
+            aplicado = m.qmax_maq[chave].value
+            m.qmax_maq[chave] = (aplicado + limite) / 2 if usa_curvas else limite
+    raise RuntimeError(f"Engolimento sem convergência em {max_iter} despachos (desvio {desvio:.6g} m³/s)")
+
+
+
 def _resolver(sistema, saidas, highs, inviabilidades):
     """Resolve o despacho e tenta novamente com folgas se a primeira solução não for ótima."""
     validacao = sistema["config"].get("MODO_VALIDACAO", False)
@@ -141,7 +165,7 @@ def _resolver(sistema, saidas, highs, inviabilidades):
                 m.pprint(ostream=arquivo)
 
         mensagem("ETAPA", f"Otimizando o despacho de {len(m.T)} h com {config['SOLVER']}.")
-        status = _resolver_com_areas(solver, m, metodo_lp)
+        status = _resolver_com_engolimento(solver, m, metodo_lp, highs)
         if (apenas_folgas or not com_folgas) and status == "infeasible":
             if not com_folgas:
                 mensagem("AVISO", "Despacho original inviável. Iniciando tentativa com folgas.")
@@ -160,11 +184,15 @@ def _resolver(sistema, saidas, highs, inviabilidades):
                 # Todos os balanços mudaram. Reimportar evita remover/reindexar
                 # as linhas e colunas individualmente no adaptador persistente.
                 solver.set_instance(m)
-            status = _resolver_com_areas(solver, m, metodo_lp)
+            status = _resolver_com_engolimento(solver, m, metodo_lp, highs)
         print(f"Término: {status}", file=highs)
         registrar(inviabilidades, "tentativa", tentativa=tentativa, termino=str(status))
         if status == "optimal":
             total = registrar_violacoes(inviabilidades, m, sistema) if com_folgas else 0
+            registrar(inviabilidades, "parcelas_objetivo", unidade="R$",
+                      termica=value(m.ct), deficit=value(m.cdef), vertimento=value(m.pen_vert),
+                      folgas_operativas=value(m.pen_slack), folgas_fisicas=value(getattr(m, "pen_fisica", 0)),
+                      custo_futuro=value(m.fcf), total=value(m.obj) * 1000)
             if hasattr(m, "pen_fisica"):
                 registrar(inviabilidades, "custo_folgas_fisicas", valor_rs=value(m.pen_fisica))
             registrar(inviabilidades, "resumo", tentativa=tentativa, termino=str(status),

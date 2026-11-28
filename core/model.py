@@ -1,5 +1,3 @@
-"""Montagem do problema de despacho para um sistema já carregado."""
-
 import pyomo.environ as pyo
 
 from .balancos import create_physical_constraints, create_operative_constraints
@@ -10,9 +8,10 @@ from .parametros import create_params
 from .restricoes import create_electrical_constraints, create_hydro_constraints, create_slacks
 from .variaveis import create_var
 
+"""Montagem do problema de despacho para um sistema já carregado."""
 
 def build(sist, add_slack=False):
-    """Monta o modelo horário. As folgas relaxam os limites declarados no estudo."""
+    """Monta o modelo. As folgas relaxam os limites declarados no estudo."""
     config = sist["config"]
     model = pyo.ConcreteModel()
     create_sets(model, sist)

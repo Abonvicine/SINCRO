@@ -1,12 +1,10 @@
-"""Conversão dos cadastros e das séries do estudo em parâmetros do modelo."""
-
 from bisect import bisect_left, bisect_right
 from math import isfinite
 from numbers import Real
-
 import numpy as np
 import pyomo.environ as pyo
 
+"""Conversão dos cadastros e das séries do estudo em parâmetros do modelo."""
 
 def _series(m, sist):
     nomes = {sub["NOME"]: cod for cod, sub in sist["sub"].items()}

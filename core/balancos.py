@@ -1,9 +1,8 @@
-"""Balanços horários de água e energia e limites operativos das usinas."""
-
-from datetime import timedelta
-
 import pyomo.environ as pyo
+from datetime import timedelta
+from .engolimento import criar_engolimento
 
+"""Balanços horários de água e energia e limites operativos das usinas."""
 
 def create_physical_constraints(model):
     def vazao_montante(m, uhe, t):
@@ -75,6 +74,10 @@ def _balanco_eletrico(m):
 
 
 def create_operative_constraints(model, sist):
+    dinamico = sist["config"].get("HABILITA_ENGOLIMENTO_MAXIMO", False)
+    if dinamico:
+        criar_engolimento(model, sist["uhe"])
+
     def volume(m, uhe, t):
         return pyo.inequality(m.volmin[uhe], m.v[uhe, t], m.volmax[uhe])
 
@@ -84,7 +87,10 @@ def create_operative_constraints(model, sist):
     def turbinamento(m, uhe, i, t):
         if not m.maq[uhe, i]:
             return pyo.Constraint.Skip
-        return pyo.inequality(0.0, m.q_maq[uhe, i, t], m.qef[uhe, i])
+        if hasattr(m, "limite_eng_local"):
+            return m.q_maq[uhe, i, t] <= m.limite_eng_local[uhe, i, t]
+        limite = m.qmax_maq[uhe, i, t] if dinamico else m.qef[uhe, i]
+        return pyo.inequality(0.0, m.q_maq[uhe, i, t], limite)
 
     def termica(m, ute, t):
         return pyo.inequality(m.inflex_term[ute], m.gt[ute, t], m.disp_term[ute])

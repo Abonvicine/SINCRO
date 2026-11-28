@@ -1,0 +1,9 @@
+grade:
+  reservatorio: {nq: 5, nv: 5}
+  fio_dagua: {nq: 5, nv: 1}
+# vazaolateral.csv. Series incrementais do estudo indexadas por COD.
+influencias:
+  288: {turbinamento: 1, vertimento: 1, incrementais: {314: 0.07}, defluencias: {314: 1}}
+  66: {turbinamento: 1.03, vertimento: 1.03, defluencias: {83: 1.17}}
+  147: {turbinamento: 1, vertimento: 1, defluencias: {146: 1}}
+  146: {turbinamento: 1, vertimento: 1, defluencias: {147: 1}}

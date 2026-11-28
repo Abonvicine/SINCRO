@@ -1,7 +1,6 @@
-"""Relaxação de último recurso. Quantifica água e energia artificiais por hora."""
-
 import pyomo.environ as pyo
 
+"""Relaxação de último recurso. Quantifica água e energia artificiais por hora."""
 
 def faltas_em_cabeceiras(m):
     """Limite inferior da água faltante, mesmo com descarga zero desde a primeira hora."""
@@ -20,7 +19,6 @@ def faltas_em_cabeceiras(m):
                 primeira = t
         if primeira is not None:
             yield u, primeira, -menor_reserva
-
 
 def abrir_folgas_balancos(m, penalidades):
     """Acrescenta folgas aos balanços e à meta final, mantendo os limites de volume."""

@@ -1,7 +1,6 @@
-"""Cortes de custo futuro, custos imediatos e penalidades do despacho."""
-
 import pyomo.environ as pyo
 
+"""Cortes de custo futuro, custos imediatos e penalidades do despacho."""
 
 def create_future_cost_constraint(model, sist):
     usinas = sist["cortes"]["uhe"]
@@ -23,7 +22,6 @@ def create_future_cost_constraint(model, sist):
         model.future_cost.add(model.fcf_mil / escala_corte >= corte["rhs"] / escala_corte + parcela_volume)
     return model
 
-
 def create_objective(model, add_slack, penalidades):
     m = model
     m.ct = pyo.Expression(expr=sum(m.gt[i, t] * m.cvu[i] for i in m.ute for t in m.T))
@@ -36,7 +34,7 @@ def create_objective(model, add_slack, penalidades):
             for k in m.slack_index
         )
     m.pen_slack = pyo.Expression(expr=folgas)
-    # A função objetivo é expressa em milhares de reais.
+    # A função objetivo é expressa em milhares de reais (1000 $).
     m.obj = pyo.Objective(expr=(m.ct + m.cdef + m.fcf + m.pen_vert + m.pen_slack) / 1000,
                           sense=pyo.minimize)
     return model

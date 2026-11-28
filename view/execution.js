@@ -2,6 +2,7 @@
 
 const caseViews = {
   execucao: "Resumo da execução", cascata: "Esquemático das usinas", custos: "Custos térmicos",
+  fpha: "Produção hidráulica · FPHA", objetivo: "Função objetivo",
   ocorrencias: "Inviabilidades", arquivos: "Arquivos do caso", usinas: "Cadastro de usinas"
 };
 const mixFields = [
@@ -80,7 +81,12 @@ async function showCase(key,token){
     select.add(new Option("Principal · "+selected.A.name,"A"));select.add(new Option("Referência · "+selected.B.name,"B"));
     select.value=caseSide;select.onchange=()=>{caseSide=select.value;changeReport();};host.append(select);
   }
-  if(key==="cascata"){
+  if(key==="fpha" || key==="objetivo"){
+    $("caseHeading").textContent=s.name;
+    if(key==="fpha")await showFpha(s,host,token);
+    else await showObjective(s,host,token);
+    if(token!==generation)return;
+  }else if(key==="cascata"){
     $("caseHeading").textContent=s.name;
     await mostrarCascata(s,host,token);
     if(token!==generation)return;
@@ -275,4 +281,128 @@ function renderMix(entity,start,end){
     for(let i=0;i<n;i++){const p=points[Math.round(i*(points.length-1)/Math.max(1,n-1))];label(x(p.time),211,dateText(p.t).slice(0,5)+" "+p.t.slice(11,16),i===0?"start":i===n-1?"end":"middle");}
     host.append(chart);
   }
+}
+
+async function showObjective(s,host,token){
+  const info=await execution(s);
+  const exact=info.events.filter(e=>e.evento==="parcelas_objetivo").at(-1);
+  let amounts=exact;
+  if(!exact){
+    const [thermal,balance]=await Promise.all([load(s,"termicas"),load(s,"balanco")]);
+    const sumColumn=(data,key)=>{
+      const index=data?.columns.indexOf(key)??-1;
+      if(index<0)return null;
+      let total=0,count=0;
+      for(const group of Object.values(data.groups))for(const row of Object.values(group)){
+        if(row[index]==null)return null;
+        total+=row[index];count++;
+      }
+      return count?total:null;
+    };
+    const objective=[...info.highs.matchAll(/^Objetivo \(mil R\$\):\s*([\d.e+-]+)/gmi)].at(-1);
+    amounts={termica:sumColumn(thermal,"custo_horario"),deficit:sumColumn(balance,"deficit")===0?0:null,
+      total:objective?Number(objective[1])*1000:null,
+      folgas_fisicas:info.events.filter(e=>e.evento==="custo_folgas_fisicas").at(-1)?.valor_rs};
+  }
+  if(token!==generation)return;
+  const pen=exact?amounts.vertimento+amounts.folgas_operativas+amounts.folgas_fisicas:null;
+  const money=v=>v==null?"—":number(v/1000);
+  const percent=new Intl.NumberFormat("pt-BR",{style:"percent",maximumFractionDigits:4});
+  const share=v=>v==null||!amounts.total?"—":percent.format(v/amounts.total);
+  host.append(statCards([["Objetivo · mil R$",money(amounts.total)],["Térmicas · mil R$",money(amounts.termica)],
+    ["Déficit · mil R$",money(amounts.deficit)],["Penalidades · mil R$",money(pen)]]));
+  const panel=section("Composição do objetivo");
+  const parts=[["Geração térmica",amounts.termica],["Déficit",amounts.deficit],["Penalidades",pen],["Custo futuro (FCF)",amounts.custo_futuro]];
+  panel.append(table(["Parcela","Valor (mil R$)","Participação"],parts.map(([k,v])=>[k,money(v),share(v)])));
+  if(exact)panel.append(node("p","Diferença entre o objetivo do solver e a soma das parcelas: "+
+    money(amounts.total-parts.reduce((sum,[,v])=>sum+v,0))+" mil R$."));
+  else panel.append(node("p","Esta execução não registrou a decomposição completa. Os traços indicam valores indisponíveis."));
+  const detail=section("Detalhamento das penalidades");
+  detail.append(table(["Origem","Valor (mil R$)"],[["Vertimento",money(amounts.vertimento)],
+    ["Folgas das restrições operativas",money(amounts.folgas_operativas)],["Folgas físicas",money(amounts.folgas_fisicas)]]));
+  host.append(panel,detail);
+}
+
+function plotFpha(times,group,columns){
+  const fields=[["fpha_envoltoria_mw","Teto FPHA","#d90050","7 3"],["fph_exata_mw","FPH exata","#087761","3 3"],["ghidro","Despacho","#165c85",""]];
+  const wrap=node("div"),legend=node("div",null,"mixLegend");
+  const svg=(tag,attrs)=>{
+    const e=document.createElementNS("http://www.w3.org/2000/svg",tag);
+    for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);
+    return e;
+  };
+  const chart=svg("svg",{viewBox:"0 0 840 180",role:"img","aria-label":"Geração despachada, produção exata e teto FPHA em MW"});
+  chart.classList.add("fphaPlot");
+  const first=Date.parse(times[0]+"Z"),last=Date.parse(times.at(-1)+"Z");
+  const x=t=>first===last?430:64+750*(Date.parse(t+"Z")-first)/(last-first);
+  const hi=Math.max(1,...times.flatMap(t=>fields.map(([key])=>group[t][columns.indexOf(key)]??0)));
+  const y=v=>145-132*v/hi;
+  function label(px,py,text,anchor){
+    const e=svg("text",{x:px,y:py,"text-anchor":anchor});e.textContent=text;chart.append(e);
+  }
+  for(let i=0;i<4;i++){
+    const v=i*hi/3;chart.append(svg("line",{x1:64,x2:814,y1:y(v),y2:y(v),stroke:"#dde6ee"}));
+    label(56,y(v)+4,number(v),"end");
+  }
+  for(const [key,name,color,dash] of fields){
+    const item=node("span"),mark=node("i");mark.style.background=color;item.append(mark,name);legend.append(item);
+    const col=columns.indexOf(key);let path="",previous=null;
+    for(const t of times){
+      const v=group[t][col];if(v==null){previous=null;continue;}
+      const time=Date.parse(t+"Z");
+      path+=(previous===null||time-previous>3600000?"M":"L")+x(t)+","+y(v)+" ";
+      chart.append(svg("circle",{cx:x(t),cy:y(v),r:2,fill:color}));previous=time;
+    }
+    chart.append(svg("path",{d:path,fill:"none",stroke:color,"stroke-width":2,"stroke-dasharray":dash}));
+  }
+  for(const t of times.filter((_,i)=>i===0||i===times.length-1||i%6===0))label(x(t),167,t.slice(11,16),"middle");
+  wrap.append(legend,chart);return wrap;
+}
+
+async function showFpha(s,host,token){
+  const series=await load(s,"fpha");
+  const hourly=Boolean(series?.columns.includes("fpha_envoltoria_mw"));
+  let cuts={},source="";
+  if(hourly && fileInfo(s,"cortes_fpha_estudo.json")){
+    cuts=JSON.parse(await fileText(s,"cortes_fpha_estudo.json"));source="Cortes usados neste estudo";
+  }else{
+    const r=await fetch("/api/cortes-fpha-projeto");
+    if(r.ok){cuts=(await r.json()).usinas;source="Cortes atuais do projeto · sistema/cortes_fpha.json";}
+  }
+  if(token!==generation)return;
+  if(!hourly)host.append(node("p","O estudo selecionado não contém séries horárias da FPHA."));
+  const ids=[...new Set([...Object.keys(cuts),...Object.keys(series?.groups||{})])].sort((a,b)=>Number(a)-Number(b));
+  if(!ids.length){host.append(node("p","Nenhum corte de hiperplano disponível."));return;}
+  const filters=node("div",null,"filters"),units=node("select"),label=node("label","Usina hidrelétrica");
+  options(units,ids,k=>plantLabel("UHE",k));label.append(units);filters.append(label);
+  const day=node("select"),dayLabel=node("label","Dia de operação");dayLabel.append(day);
+  if(hourly)filters.append(dayLabel);
+  const content=node("div");host.append(filters,content);
+  function render(){
+    const id=units.value,c=cuts[id],group=series?.groups[id]||{};
+    content.replaceChildren();
+    if(hourly){
+      const stamps=Object.keys(group).sort();
+      options(day,[...new Set(stamps.map(t=>t.slice(0,10)))],k=>k.split("-").reverse().join("/"));
+      const times=stamps.filter(t=>t.startsWith(day.value));
+      const col=k=>series.columns.indexOf(k);
+      const cols=["ghidro","fph_exata_mw","fpha_envoltoria_mw","desvio_envoltoria_mw","qtur","qlateral_fpha_m3s"];
+      const box=section("Produção no ponto de operação");
+      if(times.length){
+        box.append(plotFpha(times,group,series.columns),table(["Hora","Despacho (MW)","FPH exata (MW)","Teto FPHA (MW)","Teto − exata (MW)","Turbinamento (m³/s)","Vazão lateral (m³/s)"],
+          times.map(t=>[t.slice(11,16),...cols.map(k=>number(group[t][col(k)]))])));
+      }else box.append(node("p","Sem dados horários para esta UHE."));
+      content.append(box);
+    }
+    const panel=section("Hiperplanos");
+    if(c){
+      panel.append(node("p",source),statCards([["Cortes",number(c.planos.length)],["Fator de ajuste α",new Intl.NumberFormat("pt-BR",{maximumFractionDigits:6}).format(c.alfa)],
+        ["Erro na grade (RMSE) · MW",number(c.rmse_grade_mw)],["Turbinamento máximo da grade · m³/s",number(c.qmax_grade)]]));
+      const coef=new Intl.NumberFormat("pt-BR",{maximumSignificantDigits:7});
+      panel.append(table(["Corte","Constante (MW)","Volume (MW/hm³)","Turbinamento (MW por m³/s)","Lateral (MW por m³/s)"],
+        c.planos.map((row,i)=>[i+1,...row.map(x=>coef.format(x))])));
+    }else panel.append(node("p","Nenhum hiperplano disponível para esta UHE."));
+    content.append(panel);
+  }
+  day.onchange=units.onchange=render;render();
 }

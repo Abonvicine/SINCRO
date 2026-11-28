@@ -2,6 +2,9 @@
 
 import pyomo.environ as pyo
 
+from .fpha import criar_fpha, preparar_laterais
+from .jusante import cota_canal, nivel_montante, preparar_jusante, selecionar
+
 
 def create_var(model, sist):
     dominio = pyo.NonNegativeReals
@@ -48,39 +51,55 @@ def create_var(model, sist):
 
     model.u = pyo.Expression(model.uhe, model.T, rule=turbinamento)
     model.qd = pyo.Expression(model.uhe, model.T_ext, rule=defluencia)
-    _producao_hidreletrica(model, sist["config"]["PROD_HIDR"])
+    fpha = sist["config"]["PROD_HIDR"] == "FPHA"
+    if fpha:
+        preparar_laterais(model, sist)
+    if sist["config"].get("HABILITA_POLI_JUSANTE", False):
+        preparar_jusante(model, sist)
+    if fpha:
+        criar_fpha(model, sist)
+    else:
+        _producao_hidreletrica(model, sist["config"]["PROD_HIDR"])
     return model
 
 
-def _cota_montante(m, uhe, volume):
-    return sum(coef * volume**grau for grau, coef in enumerate(m.pcv[uhe]))
+def queda_liquida(m, uhe, queda_bruta):
+    if m.tipo_perdas[uhe] == 1:
+        return queda_bruta * (1 - m.perdas[uhe] / 100)
+    return queda_bruta - m.perdas[uhe]
 
 
 def _producao_hidreletrica(model, modo):
-    # Manual DESSEM 22, seções 9.15.8–9.15.9: a perda de carga reduz a queda disponível.
-    def queda_liquida(m, uhe, queda_bruta):
-        if m.tipo_perdas[uhe] == 1:
-            return queda_bruta * (1 - m.perdas[uhe] / 100)
-        return queda_bruta - m.perdas[uhe]
+    def produtividade_inicial(m, uhe):
+        volume = m.v_util[uhe] + m.volmin[uhe]
+        jusante = m.hjus_ref[uhe] if hasattr(m, "hjus_ref") else m.jusmed[uhe]
+        queda = nivel_montante(m, uhe, volume) - jusante
+        return max(m.prod[uhe] * queda_liquida(m, uhe, queda), 0)
 
     if modo == "LINEARIZADA":
         def cota(m, uhe, t):
-            return _cota_montante(m, uhe, m.v[uhe, t])
+            return nivel_montante(m, uhe, m.v[uhe, t])
+
+        def canal(m, u, t):
+            if not hasattr(m, "curvas_jus") or u not in m.curvas_jus:
+                return m.jusmed[u]
+            destino = m.destino_jus[u]
+            nivel = m.hmont[destino, t] if destino in m.uhe else None
+            vazao = m.qd[u, t] if m.vert_cfuga[u] else m.u[u, t]
+            return cota_canal(m.curvas_jus[u], vazao, nivel)
 
         def geracao_grupo(m, uhe, i, t):
             if not m.maq[uhe, i]:
                 return 0.0
-            queda = queda_liquida(m, uhe, m.hmont[uhe, t] - m.jusmed[uhe])
+            queda = queda_liquida(m, uhe, m.hmont[uhe, t] - m.hjus[uhe, t])
+            if hasattr(m, "curvas_jus") and m.curvas_jus.get(uhe, {}).get("afogamento_explicito"):
+                queda = selecionar(queda, 0, 0, queda)
             return m.prod[uhe] * queda * m.q_maq[uhe, i, t] * m.maq[uhe, i]
 
         model.hmont = pyo.Expression(model.uhe, model.T, rule=cota)
+        model.hjus = pyo.Expression(model.uhe, model.T, rule=canal)
     else:
-        def produtividade(m, uhe):
-            volume_inicial = m.v_util[uhe] + m.volmin[uhe]
-            queda = _cota_montante(m, uhe, volume_inicial) - m.jusmed[uhe]
-            return max(m.prod[uhe] * queda_liquida(m, uhe, queda), 0)
-
-        model.prod_const = pyo.Expression(model.uhe, rule=produtividade)
+        model.prod_const = pyo.Expression(model.uhe, rule=produtividade_inicial)
 
         def geracao_grupo(m, uhe, i, t):
             if not m.maq[uhe, i]:

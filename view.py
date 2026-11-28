@@ -25,6 +25,8 @@ REPORTS = {
     "hidro": ("hidro.xlsx", "uhe", ("ghidro", "volume", "qtur", "qvert", "qinc", "qmont", "qdesv", "qbomb", "quso", "qevap", "qevap_calculada", "folga_evaporacao", "folga_agua_adicionada", "folga_agua_retirada")),
     "termicas": ("termicas.xlsx", "ute", ("geracao", "disponibilidade", "inflexibilidade", "cvu")),
     "intercambio": ("intercambio.xlsx", "fluxo", ("valor",)),
+    "fpha": ("hidro.xlsx", "uhe", ("fph_exata_mw", "fpha_envoltoria_mw", "ghidro", "desvio_envoltoria_mw",
+                                    "desvio_geracao_fpha_mw", "qtur", "qmax_eng", "qvert", "qlateral_fpha_m3s")),
 }
 STATIC = {"/": ("index.html", "text/html"), "/view.css": ("view.css", "text/css"),
           "/view.js": ("view.js", "text/javascript"),
@@ -113,6 +115,8 @@ def read_series(source, report):
     try:
         rows = book.active.values
         header = next(rows, ())
+        if report == "fpha" and "fpha_envoltoria_mw" not in header:
+            return {"columns": [], "groups": {}}
         columns = [key for key in metrics if key in header]
         if entity not in header or "hora" not in header or not columns:
             raise ValueError("A planilha não contém o cabeçalho esperado para este relatório.")
@@ -191,6 +195,11 @@ class Handler(BaseHTTPRequestHandler):
         if route in STATIC:
             filename, mime = STATIC[route]
             self.reply(200, mime, (ROOT / "view" / filename).read_bytes())
+        elif route == "/api/cortes-fpha-projeto":
+            arquivo = ROOT / "sistema" / "cortes_fpha.json"
+            if not arquivo.is_file():
+                return self.send_error(404)
+            self.reply(200, "application/json", arquivo.read_bytes())
         elif route in ("/api/volumes-uhe", "/api/cadastro-uhe"):
             try:
                 book = load_workbook(ROOT / "Dados de Entrada" / INPUTS["UHE"], read_only=True, data_only=True)

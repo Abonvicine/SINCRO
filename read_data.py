@@ -1,4 +1,5 @@
 from datetime import datetime
+import json
 from pathlib import Path
 from math import isfinite
 
@@ -7,6 +8,9 @@ import pandas as pd
 import pyomo.environ as pyo
 
 import utils
+from core.jusante import diagnostico_canal
+from core.fpha import diagnostico_fpha
+from core.engolimento import limite_aplicado
 
 def parse_yaml(yaml_file):
     with open(yaml_file, "r") as f:
@@ -124,10 +128,15 @@ def report(m,config, outpath = "./Saidas"):
                 "qevap": pyo.value(m.qevap[i, t]),
                 "qmont": pyo.value(m.qmont[i,t]),
                 "qtur": pyo.value(m.u[i,t]),
+                **(diagnostico_canal(m, i, t) if hasattr(m, "curvas_jus") else {}),
+                **({"qmax_eng": sum(m.maq[i, g] * limite_aplicado(m, (i, g, t))
+                                     for g in m.len_vec if (i, g) in m.grupos_eng)}
+                   if hasattr(m, "qmax_maq") else {}),
                 "qvert": pyo.value(m.s[i,t]),
                 "qdesv": pyo.value(m.dv[i,t]),
                 "qbomb": pyo.value(m.b[i,t]),
                 "ghidro": pyo.value(m.gh[i,t]),
+                **(diagnostico_fpha(m, i, t) if hasattr(m, "cortes_fpha") else {}),
                 **({"folga_agua_adicionada": pyo.value(m.agua_adicionada[i, t]),
                     "folga_agua_retirada": pyo.value(m.agua_retirada[i, t]),
                     "qevap_calculada": pyo.value(m.qevap_calculada[i, t]) if (i,t) in m.qevap_calculada else 0.0,
@@ -137,6 +146,9 @@ def report(m,config, outpath = "./Saidas"):
     
     df_hidro = pd.DataFrame(hidro_rows)
     df_hidro.to_excel(f"{outpath}/hidro.xlsx", index=False)
+    if hasattr(m, "cortes_fpha"):
+        (Path(outpath) / "cortes_fpha_estudo.json").write_text(
+            json.dumps(m.cortes_fpha, ensure_ascii=False, allow_nan=False), encoding="utf8")
 
     # Relatorio de termicas
     term_rows = []
@@ -332,6 +344,12 @@ def carregar_sistema(pasta, config, saidas=Path("Saidas")):
         for chave, nome in arquivos_yaml.items()
     }
     sistema["penalidades"] = ler_penalidades(pasta / "sistema" / "penalidades.yaml")
+    if config.get("HABILITA_POLI_JUSANTE", False):
+        sistema["poli_jusante"] = parse_yaml(pasta / "sistema" / "poli_jusante.yaml")
+    if config["PROD_HIDR"] == "FPHA":
+        sistema["dados_fpha"] = parse_yaml(pasta / "sistema" / "dados_fpha.yaml")
+        sistema["mlt"] = parse_yaml(pasta / "sistema" / "mlt.yaml")["mlt"]
+        sistema["arquivo_fpha"] = pasta / "sistema" / "cortes_fpha.json"
     for chave, habilitada in (("hidr_res", "HABILITA_RES_HIDRO"), ("elec_res", "HABILITA_RES_ELETR")):
         if config[habilitada]:
             caminho = entradas / f"{arquivos_yaml[chave]}.xlsx"
@@ -361,4 +379,11 @@ def carregar_sistema(pasta, config, saidas=Path("Saidas")):
         "vazoes": vazoes(entradas / "vazoes.xlsx"),
         "defluencias": vazoes(entradas / "defluencias.xlsx"),
     })
+    if "dados_fpha" in sistema:
+        origens = {j for d in sistema["dados_fpha"]["influencias"].values()
+                   for j in d.get("incrementais", {})}
+        sistema["max_incremental_fpha"] = {
+            j: max((r["VAZ_INCR"] for r in sistema["vazoes"] if r["COD"] == j), default=0)
+            for j in origens
+        }
     return sistema

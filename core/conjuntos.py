@@ -1,14 +1,11 @@
-"""Índices temporais, usinas e ligações entre subsistemas."""
-
 from datetime import datetime, timedelta
-
 import pyomo.environ as pyo
 
+"""Índices temporais, usinas e ligações entre subsistemas."""
 
 def _horas(inicio, fim):
     quantidade = int((fim - inicio).total_seconds() / 3600) + 1
     return [inicio + timedelta(hours=h) for h in range(quantidade)]
-
 
 def create_sets(model, sist):
     config = sist["config"]

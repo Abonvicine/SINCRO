@@ -215,6 +215,7 @@ for(const side of ["A","B"]){
     const files=[...e.target.files];e.target.value="";if(!files.length)return;
     const lookup=new Map(files.filter(f=>f.webkitRelativePath.split("/").length===2).map(f=>[f.name.toLowerCase(),f]));
     const found=new Map();for(const [key,info] of Object.entries(reports))if(lookup.has(info[1]))found.set(key,lookup.get(info[1]));
+    if(lookup.has("hidro.xlsx"))found.set("fpha",lookup.get("hidro.xlsx"));
     const inventory=[...lookup.values()].map(file=>({name:file.name,modified:file.lastModified,size:file.size,file}));
     if(!found.size && !lookup.has("highs.log") && !lookup.has("inviab.log") && !lookup.has("upstreams.txt") && !lookup.has("valor_agua.xlsx") && !lookup.has("uhe_modif.xlsx")){$("status").textContent="A pasta escolhida não contém saídas reconhecidas.";return;}
     const name=files[0].webkitRelativePath.split("/")[0];selected[side]=study(name,[...found.keys()],found,inventory);$("name"+side).textContent=name;
