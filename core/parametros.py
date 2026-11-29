@@ -27,7 +27,6 @@ def _series(m, sist):
     dominio = pyo.NonNegativeReals
     m.afl = pyo.Param(m.uhe, m.T, initialize=vazoes(sist["vazoes"], "VAZ_INCR"), domain=dominio, default=0)
     m.qd_ant = pyo.Param(m.uhe, m.T_ant, initialize=vazoes(sist["defluencias"], "VAZ_DFL"), domain=dominio, default=0)
-    m.s_cod = pyo.Param(m.sub_mne, initialize=nomes, domain=dominio)
     m.demanda = pyo.Param(m.real, m.T, initialize=demanda, domain=dominio, default=0)
     m.gen_ren_max = pyo.Param(m.real, m.unsi, m.T, initialize=renovaveis, domain=dominio, default=0)
 
@@ -82,24 +81,18 @@ def _hidreletricas(m, cadastro, iniciais, aplicar_perdas=True):
 
 
 def _rede(m, sist, hidros, termicas):
-    por_sub = {sub: [] for sub in m.sub}
     maquinas = {sub: [] for sub in m.sub}
     montantes = {cod: [] for cod in hidros}
-    jusantes = {cod: [] for cod in hidros}
     desvios = {cod: [] for cod in hidros}
     bombas = {cod: [] for cod in hidros}
     for cod, uhe in hidros.items():
-        if uhe["SUB"] in por_sub:
-            por_sub[uhe["SUB"]].append(cod)
         for i in m.len_vec:
             sub = uhe[f"SUB_MAQ{i}"]
             if sub > 0:
                 maquinas[sub].append((cod, i))
         destino = uhe["JUSANTE"]
-        if destino:
-            jusantes[cod].append(destino)
-            if destino in hidros:
-                montantes[destino].append(cod)
+        if destino in hidros:
+            montantes[destino].append(cod)
         desvio = uhe["DESVIO"]
         if desvio and desvio in hidros:
             desvios[desvio].append(cod)
@@ -107,11 +100,9 @@ def _rede(m, sist, hidros, termicas):
     for cod, bomba in sist["bomb"].items():
         bombas[bomba["JUSANTE"]].append(cod)
     termicas_sub = {sub: [cod for cod, u in termicas.items() if u["SUB"] == sub] for sub in m.sub}
-    m.uhe_sub = pyo.Param(m.sub, initialize=por_sub, domain=pyo.Any, default=[])
     m.maq_sub = pyo.Param(m.sub, initialize=maquinas, domain=pyo.Any, default=[])
     m.ute_sub = pyo.Param(m.sub, initialize=termicas_sub, domain=pyo.Any, default=[])
     m.uhe_mont = pyo.Param(m.uhe, initialize=montantes, domain=pyo.Any, default=[])
-    m.uhe_just = pyo.Param(m.uhe, initialize=jusantes, domain=pyo.Any, default=[])
     m.uhe_desv = pyo.Param(m.uhe, initialize=desvios, domain=pyo.Any, default=[])
     m.uhe_bomb = pyo.Param(m.uhe, initialize=bombas, domain=pyo.Any, default=[])
 

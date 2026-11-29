@@ -13,108 +13,77 @@ from core.fpha import diagnostico_fpha
 from core.engolimento import limite_aplicado
 
 def parse_yaml(yaml_file):
-    with open(yaml_file, "r") as f:
+    with open(yaml_file, encoding="utf-8") as f:
         yaml_dict = yaml.safe_load(f)
     return yaml_dict
 
-def disc(path, format = "Excel"):
-    if format=="Excel":
-        return pd.read_excel(path, index_col="PER").to_dict("Records")
-    else:
-        return None   
-
-def demanda(path, format = "Excel", sub=None):
-    if format=="Excel":
-        tabela = pd.read_excel(path, index_col="PER")
-        for mercado in (sub or {}).values():
-            arquivo = mercado.get("ARQUIVO_DEMANDA")
-            if mercado["TIPO"] != "REAL":
-                continue
-            nome = mercado["NOME"]
-            if arquivo:
-                serie = pd.read_excel(path.parent / arquivo, usecols=["PER", nome], index_col="PER")[nome]
-            else:
-                arquivo = Path(path).name
-                if nome not in tabela:
-                    raise ValueError(f"{arquivo}: coluna de demanda ausente para {nome}")
-                serie = tabela[nome]
-            if not serie.index.is_unique:
-                raise ValueError(f"{arquivo}: horário duplicado na demanda de {nome}")
-            carga = pd.to_numeric(serie.reindex(tabela.index), errors="coerce")
-            invalidos = carga.isna() | (carga < 0) | (carga == float("inf"))
-            if invalidos.any():
-                raise ValueError(f"{arquivo}: demanda ausente ou inválida para {nome} em {carga.index[invalidos][0]}")
-            tabela[nome] = carga
-        return tabela.to_dict("Index")
-    else:
-        return None
-
-def uhe_data(datafile, print_uhe = False) -> dict:
-    cad_uhe = pd.read_excel(datafile, index_col = 0)
-    uhe = cad_uhe.to_dict("index")
-
-    if print_uhe:
-        for key, value in uhe.items():
-            print(f"UHE ({key:>3.0f}) -> {value['NOME']}")
-    return uhe
-
-def modif(datafile) -> dict:
-    modif = pd.read_excel(datafile).to_dict("records")
-    return modif
-
-def ute_data(datafile, print_ute = False) -> dict:
-    cad_ute = pd.read_excel(datafile, index_col = 0)
-    ute = cad_ute.to_dict("index")
-
-    if print_ute:
-        for key, value in ute.items():
-            print(f"UTE ({key:>3.0f}) -> {value['NOME']}")
-    return ute
-
-def unsi(path,format = "Excel",sub = {}):
-    sub_list = []
-    for _, s in sub.items():
-        if s["TIPO"] == "REAL" and s.get("HABILITA_UNSI", True):
-            sub_list.append(s["NOME"])
-    data = {}
-    for s in sub_list:    
-        if format=="Excel":
-            data[s] = pd.read_excel(path, sheet_name=s).to_dict("Records")
+def demanda(path, sub=None):
+    tabela = pd.read_excel(path, index_col="PER")
+    for mercado in (sub or {}).values():
+        arquivo = mercado.get("ARQUIVO_DEMANDA")
+        if mercado["TIPO"] != "REAL":
+            continue
+        nome = mercado["NOME"]
+        if arquivo:
+            serie = pd.read_excel(path.parent / arquivo, usecols=["PER", nome], index_col="PER")[nome]
         else:
-            return None
-    return data
+            arquivo = Path(path).name
+            if nome not in tabela:
+                raise ValueError(f"{arquivo}: coluna de demanda ausente para {nome}")
+            serie = tabela[nome]
+        if not serie.index.is_unique:
+            raise ValueError(f"{arquivo}: horário duplicado na demanda de {nome}")
+        carga = pd.to_numeric(serie.reindex(tabela.index), errors="coerce")
+        invalidos = carga.isna() | (carga < 0) | (carga == float("inf"))
+        if invalidos.any():
+            raise ValueError(f"{arquivo}: demanda ausente ou inválida para {nome} em {carga.index[invalidos][0]}")
+        tabela[nome] = carga
+    return tabela.to_dict("index")
 
-def uhe_init(path, format = "Excel"):
-    if format=="Excel":
-        campo = "HABILITA_EVAPORACAO"
-        tabela = pd.read_excel(path, index_col="COD", dtype={campo: object})
-        if campo in tabela:
-            flags = {"true": True, "verdadeiro": True, "1": True,
-                     "false": False, "falso": False, "0": False}
-            for codigo, valor in tabela[campo].items():
-                chave = str(valor).strip().lower()
-                if chave not in flags:
-                    raise ValueError(f"hidro_init.xlsx, UHE {codigo}: informe VERDADEIRO ou FALSO em {campo}")
-                tabela.at[codigo, campo] = flags[chave]
-        return tabela.to_dict("index")
-    else:
-        return None
 
-def ute_init(path, format = "Excel"):
-    if format=="Excel":
-        return pd.read_excel(path, index_col="COD").to_dict("Index")
-    else:
-        return None
+def ler_cadastro(datafile):
+    """Indexa o cadastro de usinas pelo código da primeira coluna."""
+    return pd.read_excel(datafile, index_col=0).to_dict("index")
 
-def vazoes(path, format = "Excel"):
-    if format == "Excel":
-        return pd.read_excel(path).to_dict("Records")
-    else:
-        return None  
+
+def modif(datafile):
+    return pd.read_excel(datafile).to_dict("records")
+
+
+def unsi(path, sub):
+    # Cada submercado real habilitado tem uma aba própria na planilha.
+    return {
+        mercado["NOME"]: pd.read_excel(path, sheet_name=mercado["NOME"]).to_dict("records")
+        for mercado in sub.values()
+        if mercado["TIPO"] == "REAL" and mercado.get("HABILITA_UNSI", True)
+    }
+
+
+def uhe_init(path):
+    campo = "HABILITA_EVAPORACAO"
+    tabela = pd.read_excel(path, index_col="COD", dtype={campo: object})
+    if campo in tabela:
+        flags = {"true": True, "verdadeiro": True, "1": True,
+                 "false": False, "falso": False, "0": False}
+        for codigo, valor in tabela[campo].items():
+            chave = str(valor).strip().lower()
+            if chave not in flags:
+                raise ValueError(f"hidro_init.xlsx, UHE {codigo}: informe VERDADEIRO ou FALSO em {campo}")
+            tabela.at[codigo, campo] = flags[chave]
+    return tabela.to_dict("index")
+
+
+def ute_init(path):
+    return pd.read_excel(path, index_col="COD").to_dict("index")
+
+
+def vazoes(path):
+    return pd.read_excel(path).to_dict("records")
+
 
 def report(m,config, outpath = "./Saidas"):
     ajustes = dict(getattr(m, "ajustes_balancos", {}))
-    for linha, inferior, corpo, _, _, _ in getattr(m, "linhas_com_folga", ()):
+    for linha, inferior, corpo, *_ in getattr(m, "linhas_com_folga", ()):
         familia = linha.parent_component().local_name
         if familia in ("hydro_bal", "power_bal"):
             chave = (familia, linha.index())
@@ -345,7 +314,7 @@ def carregar_sistema(pasta, config, saidas=Path("Saidas")):
     """Reúne os dados do estudo e identifica as ligações entre usinas simuladas."""
     entradas = pasta / "Dados de Entrada"
     arquivos_yaml = {
-        "sub": "sub", "ree": "ree", "interc": "interc", "unsi": "unsi",
+        "sub": "sub", "interc": "interc", "unsi": "unsi",
         "elec_res": "restricoes_eletricas", "hidr_res": "restricoes_hidraulicas",
         "bomb": "bomb", "tviag": "tviag", "cortes": "cortes_decomp",
     }
@@ -364,7 +333,7 @@ def carregar_sistema(pasta, config, saidas=Path("Saidas")):
         if config[habilitada]:
             caminho = entradas / f"{arquivos_yaml[chave]}.xlsx"
             sistema[f"{chave}_limites"] = ler_limites(caminho, sistema[chave])
-    cadastro = uhe_data(entradas / "cadastro_uhe.xlsx")
+    cadastro = ler_cadastro(entradas / "cadastro_uhe.xlsx")
     if config["HABILITA_MOD_HIDRO"]:
         alteracoes = modif(entradas / "modifs.xlsx")
         cadastro = utils.apply_modifs(cadastro, alteracoes, save_file=True, filepath=saidas / "uhe_modif.xlsx")
@@ -372,7 +341,7 @@ def carregar_sistema(pasta, config, saidas=Path("Saidas")):
     hidro_init = uhe_init(entradas / "hidro_init.xlsx")
     simuladas = list(hidro_init)
     montantes = utils.upstream(cadastro, simuladas)
-    utils.draw_upstreams(cadastro, simuladas, saidas / "cascatas.txt")
+    utils.draw_upstreams(cadastro, simuladas, saidas / "cascatas.txt", montantes=montantes)
     utils.write_upstream_txt(montantes, saidas / "upstreams.txt")
 
     sistema.update({
@@ -381,8 +350,7 @@ def carregar_sistema(pasta, config, saidas=Path("Saidas")):
         "uhe_init": hidro_init,
         "usos_consultivos": (ler_usos_consultivos(entradas / "usos_consultivos.xlsx", hidro_init)
                              if config.get("HABILITA_USOS_CONSULTIVOS", True) else []),
-        "montantes": montantes,
-        "ute": ute_data(entradas / "cadastro_ute.xlsx"),
+        "ute": ler_cadastro(entradas / "cadastro_ute.xlsx"),
         "ute_init": ute_init(entradas / "term_init.xlsx"),
         "demanda": demanda(entradas / "demanda.xlsx", sub=sistema["sub"]),
         "renovaveis": unsi(entradas / "renovaveis.xlsx", sub=sistema["sub"]),

@@ -93,11 +93,13 @@ def create_operative_constraints(model, sist):
         return pyo.inequality(0.0, m.q_maq[uhe, i, t], limite)
 
     def termica(m, ute, t):
-        return pyo.inequality(m.inflex_term[ute], m.gt[ute, t], m.disp_term[ute])
+        return m.gt[ute, t] <= m.disp_term[ute]
 
     model.vol_limits = pyo.Constraint(model.uhe, model.T, rule=volume)
     if sist["config"]["HABILITA_META_VARM"]:
         model.hydro_target = pyo.Constraint(model.uhe, rule=meta_final)
     model.q_limits = pyo.Constraint(model.uhe, model.len_vec, model.T, rule=turbinamento)
+    model.minimo_termico = pyo.Constraint(model.ute, model.T, rule=lambda m, u, t:
+        m.gt[u, t] >= m.inflex_term[u] if m.inflex_term[u] > 0 else pyo.Constraint.Skip)
     model.gt_limits = pyo.Constraint(model.ute, model.T, rule=termica)
     return model

@@ -6,10 +6,24 @@ from unittest.mock import patch
 
 import numpy as np
 
+import read_data
+import utils
 from core.fpha import envoltoria, obter_cortes
 
 
 class TestFPHA(unittest.TestCase):
+    def test_discretizacao_individual_do_estudo(self):
+        pasta = Path(__file__).resolve().parents[1]
+        entradas = pasta / "Dados de Entrada"
+        cadastro = utils.apply_modifs(read_data.ler_cadastro(entradas / "cadastro_uhe.xlsx"),
+                                      read_data.modif(entradas / "modifs.xlsx"))
+        grade = read_data.parse_yaml(pasta / "sistema/dados_fpha.yaml")["grade"]
+        self.assertEqual(grade.keys(), cadastro.keys())
+        for uhe, dados in cadastro.items():
+            with self.subTest(uhe=uhe):
+                self.assertEqual(grade[uhe]["nv"], 2 if dados["VOLMAX"] > dados["VOLMIN"] else 1)
+                self.assertEqual(grade[uhe]["nq"], 5)
+
     def test_envoltoria_com_volume_fixo_e_trecho_nao_concavo(self):
         q = np.array([0., 1., 2., 3.])
         gh = np.array([[0., 4., 5., 8.]])

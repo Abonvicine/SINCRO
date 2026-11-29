@@ -5,63 +5,36 @@ from unittest.mock import patch
 
 import highspy
 import pyomo.environ as pyo
-from modos_execucao import HighsDespacho, _criar_solver, _resolver_pl_inicial, _solucionar
+from modos_execucao import HighsDespacho, _criar_solver, _parametros_execucao, _solucionar, _verificar_gpu_nvidia
 
 
 class PartidaPLTest(unittest.TestCase):
-    def test_pl_inicial_preserva_limites_e_restaura_somente_linhas_ativas(self):
-        m = pyo.ConcreteModel()
-        m.x = pyo.Var(bounds=(2, 10))
-        m.power_bal = pyo.Constraint(expr=m.x >= 3)
-        m.hydro_target = pyo.Constraint(expr=m.x >= 4)
-        m.regras = pyo.ConstraintList()
-        piso = m.regras.add(m.x >= 5)
-        desligada = m.regras.add(m.x >= 9)
-        desligada.deactivate()
-        m.geracao = pyo.Var([1, 2], bounds=(0, 20))
-        m.gt_limits = pyo.Constraint([1, 2], rule=lambda m, i: (4, m.geracao[i], 8))
-        m.obj = pyo.Objective(expr=m.x + m.geracao[1] - m.geracao[2])
-        config = {"SOLVER": "appsi_highs", "NUMERO_THREADS": 0, "HABILITA_CROSSOVER": True}
+    def test_selecao_gpu_nvidia(self):
+        config = {"SOLVER": "appsi_highs", "METODO_LP": "gpu_nvidia", "NUMERO_THREADS": 0,
+                  "GAP_CONVERGENCIA": 0.001}
+        metodo = _parametros_execucao(config)
         log = io.StringIO()
-        _resolver_pl_inicial(m, config, "hipo", log, io.StringIO())
-        self.assertEqual(m.x.value, 3)
-        self.assertEqual([v.value for v in m.geracao.values()], [0, 8])
-        self.assertTrue(m.tem_solucao_otima)
-        self.assertTrue(piso.active)
-        self.assertTrue(m.hydro_target.active)
-        self.assertFalse(desligada.active)
         solver = _criar_solver(config, log)
-        self.assertEqual(_solucionar(solver, m, "hipo", log), "optimal")
-        self.assertEqual(solver._solver_model.getOptionValue("solver")[1], "hipo")
-        self.assertEqual(solver._solver_model.getOptionValue("run_crossover")[1], "on")
-        self.assertTrue(solver.config.warmstart)
-        self.assertEqual(m.x.value, 5)
-        self.assertEqual([v.value for v in m.geracao.values()], [4, 8])
+        with patch.object(solver, "solve", return_value=SimpleNamespace(
+                termination_condition=SimpleNamespace(name="unknown"))):
+            _solucionar(solver, pyo.ConcreteModel(), metodo, log)
+        self.assertEqual(solver.highs_options["solver"], "hipdlp")
+        self.assertEqual(solver.highs_options["pdlp_optimality_tolerance"], 0.001)
 
-    def test_partida_fisica_inconclusiva_preserva_metodo_e_restaura_restricoes(self):
-        m = pyo.ConcreteModel()
-        m.x = pyo.Var()
-        m.power_bal = pyo.Constraint(expr=m.x >= 1)
-        m.gt_limits = pyo.Constraint(expr=(2, m.x, 8))
-        m.operativa = pyo.Constraint(expr=m.x >= 5)
-        metodos = []
-
-        def resolver(solver, modelo, metodo, log):
-            metodos.append(metodo)
-            modelo.metodo_ultimo_pl = metodo
-            self.assertTrue(modelo.power_bal.active)
-            self.assertFalse(modelo.operativa.active)
-            self.assertIsNone(modelo.gt_limits.lower)
-            return "unknown" if metodo == "hipo" else "infeasible"
-
-        with patch("modos_execucao._criar_solver"), patch(
-            "modos_execucao._resolver_com_engolimento", side_effect=resolver
-        ):
-            status = _resolver_pl_inicial(m, {}, "hipo", io.StringIO(), io.StringIO())
-        self.assertEqual(metodos, ["hipo"])
-        self.assertEqual(status, "unknown")
-        self.assertTrue(m.operativa.active)
-        self.assertEqual(pyo.value(m.gt_limits.lower), 2)
+    def test_verifica_dispositivo_informado_pelo_highs(self):
+        for dispositivo in ("CPU", "GPU", "GPU\nCUDA device: NVIDIA", "GPU\nHIP device: AMD"):
+            with self.subTest(dispositivo=dispositivo), patch("highspy.Highs") as highs:
+                teste = highs.return_value
+                teste.addVariable.return_value = 1
+                teste.setOptionValue.return_value = teste.run.return_value = highspy.HighsStatus.kOk
+                teste.getModelStatus.return_value = highspy.HighsModelStatus.kOptimal
+                teste.cbLogging.subscribe.side_effect = lambda cb: cb(SimpleNamespace(
+                    message=f"Using HiPDLP first order PDLP solver on a {dispositivo}"))
+                if "CUDA device:" in dispositivo:
+                    _verificar_gpu_nvidia(0, io.StringIO())
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "CUDA"):
+                        _verificar_gpu_nvidia(0, io.StringIO())
 
     def test_base_acompanha_reordenacao_das_linhas(self):
         m = pyo.ConcreteModel()
@@ -92,48 +65,15 @@ class PartidaPLTest(unittest.TestCase):
         self.assertNotEqual(indices[m.primeira], solver._pyomo_con_to_solver_con_map[m.primeira])
         self.assertEqual(pyo.value(m.obj), 7)
 
-    def test_recupera_unknown_no_mesmo_pl(self):
+    def test_termino_inconclusivo_nao_repete_pl(self):
         m = pyo.ConcreteModel()
-        m.x = pyo.Var(domain=pyo.NonNegativeReals)
-        m.limite = pyo.Constraint(expr=m.x >= 3)
-        m.obj = pyo.Objective(expr=m.x)
-        solver = HighsDespacho(only_child_vars=True)
         log = io.StringIO()
-        self.assertEqual(_solucionar(solver, m, "simplex", log), "optimal")
-        m.limite.set_value(m.x >= 5)
+        solver = _criar_solver({"SOLVER": "appsi_highs", "NUMERO_THREADS": 0}, log)
+        self.assertEqual(solver.highs_options["run_crossover"], "choose")
         falha = SimpleNamespace(termination_condition=SimpleNamespace(name="unknown"))
-        resolver = solver.solve
-
-        def retomar(modelo):
-            if solver.highs_options.get("simplex_strategy") != 4:
-                return falha
-            self.assertEqual(modelo.x.value, 3)
-            self.assertTrue(solver.config.warmstart)
-            return resolver(modelo)
-
-        with patch.object(solver, "solve", side_effect=retomar) as chamadas:
-            self.assertEqual(_solucionar(solver, m, "simplex", log), "optimal")
-            self.assertEqual(chamadas.call_count, 2)
-        self.assertEqual(m.x.value, 5)
-
-    def test_hipo_repete_crossover_omitido_e_recusa_segunda_omissao(self):
-        m = pyo.ConcreteModel()
-        config = {"SOLVER": "appsi_highs", "NUMERO_THREADS": 0, "HABILITA_CROSSOVER": True}
-        log = io.StringIO()
-        solver = _criar_solver(config, log)
-        opcoes = []
-
-        def responder(modelo):
-            opcoes.append((solver.highs_options["solver"], solver.highs_options["presolve"]))
-            solver.config.solver_output_logger.info("Status Crossover:               Not run")
-            return SimpleNamespace(termination_condition=SimpleNamespace(name="optimal"))
-
-        with patch.object(solver, "solve", side_effect=responder), patch.object(solver, "set_instance"), \
-             patch.object(solver, "load_vars") as carregar:
-            self.assertEqual(_solucionar(solver, m, "hipo", log), "crossover_nao_executado")
-            carregar.assert_not_called()
-        self.assertEqual(opcoes, [("hipo", "choose"), ("hipo", "off")])
-        self.assertEqual(solver.highs_options["presolve"], "choose")
+        with patch.object(solver, "solve", return_value=falha) as resolver:
+            self.assertEqual(_solucionar(solver, m, "hipo", log), "unknown")
+            resolver.assert_called_once_with(m)
 
     def test_transfere_ultimo_otimo_entre_etapas_e_apos_inviabilidade(self):
         m = pyo.ConcreteModel()

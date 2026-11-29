@@ -17,18 +17,19 @@ def create_var(model, sist):
     model.gt = pyo.Var(model.ute, model.T, domain=dominio, bounds=(0, 99999))
     model.itc = pyo.Var(model.flux, model.T, domain=dominio, bounds=(0, 99999))
     model.df = pyo.Var(model.real, model.T, domain=dominio, bounds=(0, 99999))
-    model.curtail = pyo.Var(model.sub, model.unsi_cut, model.T, domain=dominio, bounds=(0, 99999))
 
     def limites_renovaveis(m, sub, fonte, hora):
         if sub not in m.real or not sist["config"]["HABILITA_UNSI"]:
             return pyo.Constraint.Skip
         oferta = m.gen_ren_max[sub, fonte, hora]
-        minimo = 0.0 if fonte in m.unsi_cut else oferta
-        return (minimo, m.ren[sub, fonte, hora], oferta)
+        return m.ren[sub, fonte, hora] <= oferta
 
     model.ren = pyo.Var(model.sub, model.unsi, model.T, domain=dominio,
                         bounds=lambda m, sub, fonte, t: (0, None if sub in m.real and sist["config"]["HABILITA_UNSI"] else 0))
     model.oferta_renovavel = pyo.Constraint(model.sub, model.unsi, model.T, rule=limites_renovaveis)
+    model.minimo_renovavel = pyo.Constraint(model.real, model.unsi, model.T, rule=lambda m, sub, fonte, t:
+        m.ren[sub, fonte, t] >= m.gen_ren_max[sub, fonte, t]
+        if sist["config"]["HABILITA_UNSI"] and fonte not in m.unsi_cut else pyo.Constraint.Skip)
     # A variável usa a mesma unidade do objetivo; fcf preserva a consulta em reais.
     model.fcf_mil = pyo.Var(domain=dominio)
     model.fcf = pyo.Expression(expr=1_000 * model.fcf_mil)
@@ -40,7 +41,9 @@ def create_var(model, sist):
         for hora in model.T:
             model.b[uhe, hora].setub(None)
     model.limites_bomba = pyo.Constraint(model.conj_uhe_bomb, model.T, rule=lambda m, u, t:
-        (sist["bomb"][u]["QMIN"], m.b[u, t], sist["bomb"][u]["QMAX"]))
+        m.b[u, t] <= sist["bomb"][u]["QMAX"])
+    model.minimo_bomba = pyo.Constraint(model.conj_uhe_bomb, model.T, rule=lambda m, u, t:
+        m.b[u, t] >= sist["bomb"][u]["QMIN"] if sist["bomb"][u]["QMIN"] > 0 else pyo.Constraint.Skip)
 
     def turbinamento(m, uhe, t):
         return sum(m.q_maq[uhe, i, t] * m.maq[uhe, i] for i in m.len_vec if m.maq[uhe, i])

@@ -26,7 +26,7 @@ def abrir_logs(saidas, config):
         inicio = datetime.now().astimezone().isoformat(timespec="seconds")
         modo = "validacao" if config.get("MODO_VALIDACAO") else "completo"
         print(f"Estudo: {config['NOME_ESTUDO']} | Modo: {modo} | Início: {inicio}", file=highs)
-        registrar(inviabilidades, "inicio", versao=2, estudo=config["NOME_ESTUDO"],
+        registrar(inviabilidades, "inicio", versao=3, estudo=config["NOME_ESTUDO"],
                   modo=modo, inicio=inicio)
         try:
             yield highs, inviabilidades
@@ -48,7 +48,7 @@ def configurar_log_solver(solver, arquivo):
         solver.options["log_file"] = arquivo.name
 
 
-def registrar_ajuste(inviabilidades, ciclo, r, desvio, custo, limite):
+def registrar_ajuste(inviabilidades, etapa, r, desvio, custo, limite):
     componente = r.parent_component()
     campos = {}
     if hasattr(componente, "vigencias"):
@@ -57,7 +57,7 @@ def registrar_ajuste(inviabilidades, ciclo, r, desvio, custo, limite):
                       DATA_I=inicio.isoformat(), DATA_F=fim.isoformat())
     elif isinstance(r.index(), tuple) and isinstance(r.index()[-1], datetime):
         campos = dict(COD=r.index()[0], hora=r.index()[-1].isoformat())
-    registrar(inviabilidades, "violacao", ciclo=ciclo, restricao=r.name,
+    registrar(inviabilidades, "violacao", numero=etapa, restricao=r.name,
               familia="fisica" if componente.local_name in FISICAS else "operativa",
               lado="LSUP" if desvio > 0 else "LINF", ajuste=desvio,
               limite_anterior=limite, limite_ajustado=limite + desvio,

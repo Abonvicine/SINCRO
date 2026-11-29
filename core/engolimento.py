@@ -113,6 +113,9 @@ def atualizar_limites_locais(m, novos):
                 alturas.append(max(0, queda_liquida(m, u, montante - jus)))
             jus = cota_canal(curva, q, nivel) if curva else m.jusmed[u]
             alturas.append(max(0, queda_liquida(m, u, nivel_montante(m, u, volume + 0.01) - jus)))
+            # As três alturas amostram a referência, uma perturbação na vazão
+            # e outra no volume. As secantes entram no próximo PL como termos
+            # lineares separados para a capacidade da turbina e a do gerador.
             delta_q = m.fator_q_fpha[u] * m.u[u, t] + m.qlat_fpha[u, t] - q
             delta_v = m.volume_medio_fpha[u, t] - volume
             for i in m.len_vec:

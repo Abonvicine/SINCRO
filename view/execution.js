@@ -11,7 +11,7 @@ const mixFields = [
   ["deficit","Déficit","#ed9c36"], ["folga_energia_adicionada","Energia adicionada","#62c4ec"],
   ["folga_energia_retirada","Energia retirada","#aa6447"]
 ];
-const stages = {pl_inicial_fisico:"PL inicial com restrições físicas",pl_inicial:"PL inicial sem restrições",sem_folgas:"Despacho sem folgas",com_folgas:"Restrições com folgas",diagnostico_balancos:"Diagnóstico dos balanços",minimo_folgas_fisicas:"Mínimo de folgas físicas"};
+const stages = {fisicas:"Físicas com folgas",eletricas:"Inclusão das elétricas",hidraulicas:"Inclusão das hidráulicas",pl_inicial_fisico:"PL inicial com restrições físicas",pl_inicial:"PL inicial sem restrições",sem_folgas:"Despacho sem folgas",com_folgas:"Restrições com folgas",diagnostico_balancos:"Diagnóstico dos balanços",minimo_folgas_fisicas:"Mínimo de folgas físicas"};
 const outcomes = {optimal:"Ótimo",infeasible:"Inviável",unbounded:"Ilimitado",maxTimeLimit:"Limite de tempo",crossover_nao_executado:"Crossover não executado"};
 
 function section(title) {
@@ -124,13 +124,14 @@ function summaryView(host,{start,summary,error,events,highs}){
   const last=(regex)=>[...highs.matchAll(regex)].at(-1)?.[1];
   const latestStage=highs.split(/^=== .* ===\s*$/m).at(-1);
   const end=summary?.termino || latestStage.match(/^Término:\s*(\S+)/mi)?.[1];
-  const state=error?"Erro":summary?.tentativa==="com_folgas" && end==="optimal"?"Ótimo com folgas":outcomes[end] || end || "Sem término registrado";
+  const state=error?"Erro":(summary?.etapa ?? summary?.tentativa)==="com_folgas" && end==="optimal"?"Ótimo com folgas":outcomes[end] || end || "Sem término registrado";
   const objective=last(/^Objetivo \(mil R\$\):\s*([\d.e+-]+)/gmi);
-  const attempts=events.filter(e=>e.evento==="tentativa");
+  const attempts=events.filter(e=>e.evento==="etapa" || e.evento==="tentativa");
+  const finalStage=summary?.etapa ?? summary?.tentativa;
   const recorded=attempts.at(-1);
   const gap=last(/^Gap de convergência do PL:[ \t]*(\S+)/gmi) ??
     (recorded && "gap_convergencia" in recorded ? recorded.gap_convergencia ?? "Padrão do solver" : "Não registrado");
-  host.append(statCards([["Status do despacho",state],["Etapa final",stages[summary?.tentativa] || summary?.tentativa],
+  host.append(statCards([["Status do despacho",state],["Etapa final",stages[finalStage] || finalStage],
     ["Violações registradas",number(summary?.violacoes)],["Objetivo · mil R$",number(objective==null?null:Number(objective))]]));
   const details=section(start?.estudo || "Dados da execução");
   const horizon=highs.match(/Horizonte:\s*([^\r\n]+)/)?.[1];
@@ -151,8 +152,8 @@ function summaryView(host,{start,summary,error,events,highs}){
     solver.append(log);
   }else solver.append(node("p","highs.log ausente ou vazio neste caso."));
   host.append(solver);
-  const steps=section("Tentativas de solução");
-  steps.append(attempts.length?table(["Tentativa de convergência","Etapa","Método de PL","Término"],attempts.map(e=>[e.ciclo??"—",stages[e.tentativa]||e.tentativa,e.metodo_lp,outcomes[e.termino]||e.termino])):node("p","Nenhuma tentativa registrada em inviab.log."));
+  const steps=section("Etapas de solução");
+  steps.append(attempts.length?table(["Ordem","Etapa","Método de PL","Término"],attempts.map(e=>[e.numero??e.ciclo??"—",stages[e.etapa??e.tentativa]||e.etapa||e.tentativa,e.metodo_lp,outcomes[e.termino]||e.termino])):node("p","Nenhuma etapa registrada em inviab.log."));
   host.append(steps);
 }
 function eventView(host,{events,malformed}){

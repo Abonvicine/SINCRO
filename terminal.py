@@ -44,7 +44,7 @@ def cabecalho(config, saidas):
     campo("Versão", "0.30.0")
     campo("Estudo", config["NOME_ESTUDO"])
     campo("Modo", "Validação" if config.get("MODO_VALIDACAO") else "Despacho completo")
-    campo("Tentativas de convergência", config.get("MAX_CICLOS_RELAXACAO", 3))
+    campo("Etapas do despacho", 4)
     campo("Período configurado", f"{config['PER_INI']} a {config['PER_FIM']}")
     campo("Solver", f"{config['SOLVER']}  |  PL: {config.get('METODO_LP', 'hipo')}  |  Threads: {config['NUMERO_THREADS']}")
     campo("Gap de convergência", config.get("GAP_CONVERGENCIA", "Padrão do solver"))
@@ -54,10 +54,7 @@ def cabecalho(config, saidas):
                  if k.startswith("HABILITA_") and v is ativo]
         for i, linha in enumerate(wrap(", ".join(itens), width=64)):
             campo(titulo if i == 0 else "", linha)
-    outros = {"SUBMERCADOS": "Submercados", "REE": "REEs", "PROD_HIDR": "Produção hidráulica"}
-    for chave, titulo in outros.items():
-        if chave in config:
-            campo(titulo, config[chave])
+    campo("Produção hidráulica", config["PROD_HIDR"])
     if config.get("SALVAR_MODELO_TXT"):
         campo("Modelo em texto", "model.txt")
     print(flush=True)

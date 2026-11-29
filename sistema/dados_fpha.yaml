@@ -1,6 +1,214 @@
 grade:
-  reservatorio: {nq: 5, nv: 5}
-  fio_dagua: {nq: 5, nv: 1}
+  1: {nv: 2, nq: 5}  # CAMARGOS
+  2: {nv: 1, nq: 5}  # ITUTINGA
+  4: {nv: 1, nq: 5}  # FUNIL-GRANDE
+  6: {nv: 2, nq: 5}  # FURNAS
+  7: {nv: 2, nq: 5}  # M. DE MORAES
+  8: {nv: 1, nq: 5}  # ESTREITO
+  9: {nv: 1, nq: 5}  # JAGUARA
+  10: {nv: 1, nq: 5}  # IGARAPAVA
+  11: {nv: 1, nq: 5}  # VOLTA GRANDE
+  12: {nv: 1, nq: 5}  # P. COLOMBIA
+  14: {nv: 2, nq: 5}  # CACONDE
+  15: {nv: 1, nq: 5}  # E. DA CUNHA
+  16: {nv: 1, nq: 5}  # A.S.OLIVEIRA
+  17: {nv: 2, nq: 5}  # MARIMBONDO
+  18: {nv: 2, nq: 5}  # A. VERMELHA
+  20: {nv: 2, nq: 5}  # BATALHA
+  21: {nv: 2, nq: 5}  # SERRA FACAO
+  22: {nv: 2, nq: 5}  # BOCAINA
+  24: {nv: 2, nq: 5}  # EMBORCACAO
+  25: {nv: 2, nq: 5}  # NOVA PONTE
+  26: {nv: 2, nq: 5}  # MIRANDA
+  27: {nv: 2, nq: 5}  # CAPIM BRANC1
+  28: {nv: 2, nq: 5}  # CAPIM BRANC2
+  29: {nv: 2, nq: 5}  # CORUMBA IV
+  30: {nv: 2, nq: 5}  # CORUMBA I
+  31: {nv: 2, nq: 5}  # ITUMBIARA
+  32: {nv: 1, nq: 5}  # CACH.DOURADA
+  33: {nv: 2, nq: 5}  # SAO SIMAO
+  34: {nv: 2, nq: 5}  # I. SOLTEIRA
+  37: {nv: 2, nq: 5}  # BARRA BONITA
+  38: {nv: 1, nq: 5}  # A.S. LIMA
+  39: {nv: 1, nq: 5}  # IBITINGA
+  40: {nv: 2, nq: 5}  # PROMISSAO
+  42: {nv: 1, nq: 5}  # NAVANHANDAVA
+  43: {nv: 2, nq: 5}  # TRES IRMAOS
+  44: {nv: 2, nq: 5}  # I. SOLT. EQV
+  45: {nv: 1, nq: 5}  # JUPIA
+  46: {nv: 1, nq: 5}  # P. PRIMAVERA
+  47: {nv: 2, nq: 5}  # A.A. LAYDNER
+  48: {nv: 1, nq: 5}  # PIRAJU
+  49: {nv: 2, nq: 5}  # CHAVANTES
+  50: {nv: 1, nq: 5}  # L.N. GARCEZ
+  51: {nv: 1, nq: 5}  # CANOAS II
+  52: {nv: 1, nq: 5}  # CANOAS I
+  53: {nv: 2, nq: 5}  # PARANAPANEMA
+  54: {nv: 2, nq: 5}  # STA BRANCA T
+  55: {nv: 1, nq: 5}  # TIBAGI MONT
+  57: {nv: 2, nq: 5}  # MAUA
+  58: {nv: 2, nq: 5}  # SAO JERONIMO
+  61: {nv: 2, nq: 5}  # CAPIVARA
+  62: {nv: 1, nq: 5}  # TAQUARUCU
+  63: {nv: 1, nq: 5}  # ROSANA
+  66: {nv: 2, nq: 5}  # ITAIPU
+  71: {nv: 2, nq: 5}  # STA CLARA PR
+  72: {nv: 1, nq: 5}  # FUNDAO
+  73: {nv: 2, nq: 5}  # JORDAO
+  74: {nv: 2, nq: 5}  # G.B. MUNHOZ
+  75: {nv: 1, nq: 5}  # S GDE CHOPIM
+  76: {nv: 2, nq: 5}  # SEGREDO
+  77: {nv: 2, nq: 5}  # SLT.SANTIAGO
+  78: {nv: 1, nq: 5}  # SALTO OSORIO
+  80: {nv: 1, nq: 5}  # SAO JOAO
+  81: {nv: 1, nq: 5}  # CACHOEIRINHA
+  82: {nv: 1, nq: 5}  # SALTO CAXIAS
+  83: {nv: 2, nq: 5}  # BAIXO IGUACU
+  85: {nv: 2, nq: 5}  # PAI QUERE
+  86: {nv: 2, nq: 5}  # BARRA GRANDE
+  88: {nv: 2, nq: 5}  # SAO ROQUE
+  89: {nv: 2, nq: 5}  # GARIBALDI
+  90: {nv: 2, nq: 5}  # CAMPOS NOVOS
+  91: {nv: 2, nq: 5}  # MACHADINHO
+  92: {nv: 1, nq: 5}  # ITA
+  93: {nv: 2, nq: 5}  # PASSO FUNDO
+  94: {nv: 1, nq: 5}  # MONJOLINHO
+  95: {nv: 2, nq: 5}  # QUEBRA QUEIX
+  97: {nv: 2, nq: 5}  # CASTRO ALVES
+  98: {nv: 2, nq: 5}  # MONTE CLARO
+  99: {nv: 2, nq: 5}  # 14 DE JULHO
+  101: {nv: 1, nq: 5}  # SAO JOSE
+  102: {nv: 1, nq: 5}  # PASSO S JOAO
+  103: {nv: 2, nq: 5}  # FOZ CHAPECO
+  105: {nv: 1, nq: 5}  # PONTE NOVA
+  107: {nv: 2, nq: 5}  # EDGARD SOUZA
+  108: {nv: 2, nq: 5}  # TRAICAO
+  109: {nv: 2, nq: 5}  # PEDREIRA
+  110: {nv: 2, nq: 5}  # ERNESTINA
+  111: {nv: 2, nq: 5}  # PASSO REAL
+  112: {nv: 1, nq: 5}  # JACUI
+  113: {nv: 1, nq: 5}  # ITAUBA
+  114: {nv: 1, nq: 5}  # D. FRANCISCA
+  115: {nv: 2, nq: 5}  # G.P. SOUZA
+  117: {nv: 2, nq: 5}  # GUARAPIRANGA
+  118: {nv: 2, nq: 5}  # BILLINGS
+  119: {nv: 1, nq: 5}  # HENRY BORDEN
+  120: {nv: 2, nq: 5}  # JAGUARI
+  121: {nv: 2, nq: 5}  # PARAIBUNA
+  122: {nv: 2, nq: 5}  # SANTA BRANCA
+  123: {nv: 2, nq: 5}  # FUNIL
+  124: {nv: 2, nq: 5}  # LAJES
+  125: {nv: 1, nq: 5}  # STA CECILIA
+  126: {nv: 2, nq: 5}  # PICADA
+  127: {nv: 1, nq: 5}  # SOBRAGI
+  128: {nv: 1, nq: 5}  # ANTA
+  129: {nv: 1, nq: 5}  # SIMPLICIO
+  130: {nv: 1, nq: 5}  # ILHA POMBOS
+  131: {nv: 1, nq: 5}  # NILO PECANHA
+  132: {nv: 1, nq: 5}  # FONTES
+  133: {nv: 1, nq: 5}  # P. PASSOS
+  134: {nv: 1, nq: 5}  # SALTO GRANDE
+  135: {nv: 2, nq: 5}  # P. ESTRELA
+  138: {nv: 2, nq: 5}  # BAU I
+  139: {nv: 2, nq: 5}  # CANDONGA
+  141: {nv: 2, nq: 5}  # BAGUARI
+  143: {nv: 2, nq: 5}  # AIMORES
+  144: {nv: 1, nq: 5}  # MASCARENHAS
+  145: {nv: 2, nq: 5}  # SUICA
+  146: {nv: 1, nq: 5}  # FONTES C
+  147: {nv: 1, nq: 5}  # FONTES AB
+  148: {nv: 2, nq: 5}  # IRAPE
+  149: {nv: 2, nq: 5}  # MURTA
+  153: {nv: 2, nq: 5}  # SAO DOMINGOS
+  154: {nv: 2, nq: 5}  # ITAPEBI
+  155: {nv: 2, nq: 5}  # RETIRO BAIXO
+  156: {nv: 2, nq: 5}  # TRES MARIAS
+  162: {nv: 2, nq: 5}  # QUEIMADO
+  169: {nv: 2, nq: 5}  # SOBRADINHO
+  172: {nv: 2, nq: 5}  # ITAPARICA
+  173: {nv: 1, nq: 5}  # MOXOTO
+  174: {nv: 1, nq: 5}  # P.AFONSO 123
+  175: {nv: 1, nq: 5}  # P.AFONSO 4
+  176: {nv: 1, nq: 5}  # COMP PAF-MOX
+  178: {nv: 1, nq: 5}  # XINGO
+  180: {nv: 1, nq: 5}  # TOCOS
+  181: {nv: 1, nq: 5}  # SANTANA
+  182: {nv: 1, nq: 5}  # VIGARIO
+  183: {nv: 1, nq: 5}  # FONTES A
+  184: {nv: 1, nq: 5}  # FONTES BC
+  185: {nv: 2, nq: 5}  # BARRA BRAUNA
+  186: {nv: 1, nq: 5}  # ITAOCARA I
+  189: {nv: 2, nq: 5}  # P. CAVALO
+  190: {nv: 2, nq: 5}  # B. ESPERANCA
+  192: {nv: 1, nq: 5}  # GUILMAN-AMOR
+  193: {nv: 1, nq: 5}  # SA CARVALHO
+  194: {nv: 2, nq: 5}  # TRAIRA II
+  195: {nv: 2, nq: 5}  # JAURU
+  196: {nv: 1, nq: 5}  # GUAPORE
+  203: {nv: 2, nq: 5}  # CORUMBA III
+  204: {nv: 1, nq: 5}  # CACH.CALDEIR
+  215: {nv: 2, nq: 5}  # SALTO PILAO
+  216: {nv: 2, nq: 5}  # CUBATAO
+  217: {nv: 1, nq: 5}  # ROSAL
+  225: {nv: 1, nq: 5}  # SLT APIACAS
+  227: {nv: 2, nq: 5}  # SINOP
+  228: {nv: 1, nq: 5}  # COLIDER
+  229: {nv: 1, nq: 5}  # TELES PIRES
+  230: {nv: 1, nq: 5}  # SAO MANOEL
+  241: {nv: 1, nq: 5}  # SLT VERDINHO
+  249: {nv: 1, nq: 5}  # OURINHOS
+  251: {nv: 2, nq: 5}  # SERRA MESA
+  252: {nv: 1, nq: 5}  # CANA BRAVA
+  253: {nv: 1, nq: 5}  # SAO SALVADOR
+  257: {nv: 2, nq: 5}  # PEIXE ANGIC
+  260: {nv: 1, nq: 5}  # ESTRELA
+  261: {nv: 1, nq: 5}  # LAJEADO
+  262: {nv: 1, nq: 5}  # SALTO
+  267: {nv: 1, nq: 5}  # ESTREITO TOC
+  268: {nv: 1, nq: 5}  # S. QUEBRADA
+  269: {nv: 1, nq: 5}  # COUTO MAGALH
+  272: {nv: 2, nq: 5}  # CURUA-UNA
+  273: {nv: 1, nq: 5}  # SANTA ISABEL
+  275: {nv: 2, nq: 5}  # TUCURUI
+  276: {nv: 2, nq: 5}  # RONDON II
+  277: {nv: 2, nq: 5}  # BALBINA
+  278: {nv: 2, nq: 5}  # MANSO
+  279: {nv: 2, nq: 5}  # SAMUEL
+  280: {nv: 2, nq: 5}  # COARACY NUNE
+  281: {nv: 1, nq: 5}  # PONTE PEDRA
+  282: {nv: 1, nq: 5}  # OLHO DAGUA
+  283: {nv: 1, nq: 5}  # STA CLARA MG
+  284: {nv: 1, nq: 5}  # FERREIRA GOM
+  285: {nv: 2, nq: 5}  # JIRAU
+  286: {nv: 2, nq: 5}  # STO ANT JARI
+  287: {nv: 2, nq: 5}  # STO ANTONIO
+  288: {nv: 2, nq: 5}  # BELO MONTE
+  289: {nv: 1, nq: 5}  # ITUMIRIM
+  290: {nv: 2, nq: 5}  # ESPORA
+  291: {nv: 2, nq: 5}  # FICT.SERRA M
+  292: {nv: 1, nq: 5}  # FICT.CANA BR
+  294: {nv: 2, nq: 5}  # FICT.QUEIMAD
+  295: {nv: 2, nq: 5}  # FICT.TRES MA
+  298: {nv: 2, nq: 5}  # FICT.IRAPE
+  299: {nv: 1, nq: 5}  # FICT.COUTO M
+  301: {nv: 2, nq: 5}  # FICT.SAO JER
+  302: {nv: 1, nq: 5}  # FICT.LAJEADO
+  303: {nv: 2, nq: 5}  # FICT.PEIXE A
+  304: {nv: 1, nq: 5}  # ITIQUIRA I
+  305: {nv: 1, nq: 5}  # ITIQUIRA II
+  306: {nv: 1, nq: 5}  # FICT.SAO SAL
+  307: {nv: 2, nq: 5}  # FICT.MURTA
+  308: {nv: 2, nq: 5}  # FICT.RETIRO
+  309: {nv: 1, nq: 5}  # JURUENA
+  310: {nv: 1, nq: 5}  # DARDANELOS
+  311: {nv: 2, nq: 5}  # CACU
+  312: {nv: 2, nq: 5}  # B. COQUEIROS
+  313: {nv: 1, nq: 5}  # ITAGUACU
+  314: {nv: 2, nq: 5}  # PIMENTAL
+  315: {nv: 1, nq: 5}  # FOZ R. CLARO
+  317: {nv: 1, nq: 5}  # FICT.TIBAGI
+  318: {nv: 2, nq: 5}  # FICT.STA BRA
+  319: {nv: 2, nq: 5}  # FICT.MAUA
 # vazaolateral.csv. Series incrementais do estudo indexadas por COD.
 influencias:
   288: {turbinamento: 1, vertimento: 1, incrementais: {314: 0.07}, defluencias: {314: 1}}

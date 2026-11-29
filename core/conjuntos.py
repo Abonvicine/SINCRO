@@ -23,7 +23,6 @@ def create_sets(model, sist):
     model.unsi_cut = pyo.Set(initialize=[
         cod for cod, fonte in sist["unsi"].items() if fonte["HABILITA_CORTE"]
     ])
-    model.cuts = pyo.Set(initialize=list(sist["cortes"]["cuts"]))
 
     fluxos = []
     for ligacoes in sist["interc"].values():
@@ -34,10 +33,7 @@ def create_sets(model, sist):
 
     subs = sist["sub"]
     model.sub = pyo.Set(initialize=list(subs))
-    model.ree = pyo.Set(initialize=list(sist["ree"]))
     model.real = pyo.Set(initialize=[s for s, sub in subs.items() if sub["TIPO"] == "REAL"])
-    model.fict = pyo.Set(initialize=[s for s, sub in subs.items() if sub["TIPO"] == "FICT"])
-    model.sub_mne = pyo.Set(initialize=[sub["NOME"] for sub in subs.values()])
 
     usinas = [(cod, uhe) for cod, uhe in sist["uhe"].items() if cod in model.uhe]
     model.conj_uhe_desv = pyo.Set(initialize=[cod for cod, uhe in usinas if uhe["DESVIO"]])

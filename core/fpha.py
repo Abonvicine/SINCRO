@@ -54,14 +54,21 @@ def dados_usina(m, sist, u):
     posto = cad["POSTO"]
     meses = {t.month for t in m.T}
     serie = sist["mlt"].get(posto, [0] * 12)
-    tipo = "reservatorio" if m.volmax[u] > m.volmin[u] else "fio_dagua"
+    grade = aux["grade"].get(u)
+    if grade is None:
+        raise ValueError(f"FPHA UHE {u}: falta discretização em dados_fpha.yaml")
+    nv, nq = grade.get("nv"), grade.get("nq")
+    if type(nq) is not int or nq < 2 or type(nv) is not int or nv < 1:
+        raise ValueError(f"FPHA UHE {u}: nv deve ser positivo e nq deve ser pelo menos 2")
+    if m.volmax[u] == m.volmin[u] and nv != 1:
+        raise ValueError(f"FPHA UHE {u}: o volume fixo requer nv=1")
     curva = getattr(m, "curvas_jus", {}).get(u)
     return dict(vmin=m.volmin[u], vmax=m.volmax[u], v0=m.volmin[u] + m.v_util[u],
                 pcv=list(m.pcv[u]), jusmed=m.jusmed[u], curva=curva,
                 nivel_jus=nivel_reservatorio_jusante(m, u, None) if curva else None,
                 perda=m.perdas[u], tipo_perda=m.tipo_perdas[u], rho=m.prod[u],
                 grupos=grupos, expoente=cad["FATOR_ENG"], regul=cad["REGUL"],
-                grade=aux["grade"][tipo], mlt=max(serie[i - 1] for i in meses),
+                grade=grade, mlt=max(serie[i - 1] for i in meses),
                 fator_q=m.fator_q_fpha[u], lateral_max=m.limite_lateral[u],
                 eng=sist["config"].get("HABILITA_ENGOLIMENTO_MAXIMO", False))
 
@@ -79,6 +86,8 @@ def envoltoria(v, q, gh):
     escala = np.ptp(pontos, axis=0)
     escala[escala == 0] = 1
     p = (pontos - base) / escala
+    # Com um volume fixo, pares de vazões definem retas. Com volume variável,
+    # trios de pontos definem planos; faces verticais não limitam a geração.
     if len(v) == 1:
         i, j = np.array(list(combinations(range(len(q)), 2))).T
         b = (p[j, 2] - p[i, 2]) / (p[j, 1] - p[i, 1])
@@ -91,6 +100,8 @@ def envoltoria(v, q, gh):
         c = p[i[ok], 2] - np.sum(ab * p[i[ok], :2], axis=1)
         planos = np.column_stack((c, ab))
     altura = planos[:, :1] + planos[:, 1:2] * p[:, 0] + planos[:, 2:3] * p[:, 1]
+    # Um corte superior precisa cobrir todos os pontos amostrados. Testamos em
+    # coordenadas normalizadas e devolvemos os coeficientes em MW, hm³ e m³/s.
     suporte = planos[np.all(altura >= p[:, 2] - 1e-9, axis=1)]
     _, indices = np.unique(suporte.round(9), axis=0, return_index=True)
     planos = suporte[sorted(indices)].copy()

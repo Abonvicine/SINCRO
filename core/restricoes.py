@@ -70,14 +70,8 @@ def _incluir_limites(model, declaracoes, limites, prefixo, componentes):
 
 
 def create_hydro_constraints(model, declaracoes, limites):
-    model.rh = pyo.ConstraintList()
     return _incluir_limites(model, declaracoes, limites, "RH", HIDRAULICAS)
 
 
 def create_electrical_constraints(model, declaracoes, limites):
-    model.re = pyo.ConstraintList()
     return _incluir_limites(model, declaracoes, limites, "RE", ELETRICAS)
-
-
-def add_constraint(model, name, rule):
-    return model.add_component(name, pyo.Constraint(rule=rule))

@@ -1,5 +1,8 @@
 """Folgas contínuas e transferência dos desvios para os limites do próximo PL."""
+from math import floor, log2
+
 import pyomo.environ as pyo
+from pyomo.repn import generate_standard_repn
 
 
 # Multiplicadores convertem a unidade da linha para a unidade penalizada.
@@ -7,11 +10,31 @@ FISICAS = {
     "hydro_bal": 1 / 0.0036, "vol_limits": 1 / 0.0036, "hydro_target": 1 / 0.0036,
     "power_bal": 1, "equacao_evaporacao": 1, "potencia_fpha": 1,
     "limite_grupo_fpha": 1, "limites_fpha": 1,
+    "gt_limits": 1, "oferta_renovavel": 1, "limites_bomba": 1,
     "q_limits": 1, "limite_ger_eng": 1,
 }
 
 
-def abrir_folgas(m, sistema):
+def _fator_escala(corpo):
+    # Equilibra linhas com coeficientes grandes por uma potência de dois.
+    # Protege o menor coeficiente do limiar de descarte do HiGHS (1e-9).
+    repn = generate_standard_repn(corpo, quadratic=False)
+    magnitudes = [abs(c) for c in repn.linear_coefs if c]
+    if not magnitudes:
+        return 1
+    divisor = min(max(magnitudes), min(magnitudes) / 1e-8)
+    return 2 ** floor(log2(divisor)) if divisor >= 2 else 1
+
+
+def _definir_linha(r, inf, corpo, sup, escala):
+    if escala != 1:
+        inf = None if inf is None else inf / escala
+        sup = None if sup is None else sup / escala
+        corpo = corpo / escala
+    r.set_value((inf, corpo, sup))
+
+
+def abrir_folgas(m, sistema, componentes=None):
     penalidades = sistema["penalidades"]
     padrao = penalidades.get("FOLGA_OPERATIVA", penalidades["DEFICIT"])
     custos = {}
@@ -23,10 +46,13 @@ def abrir_folgas(m, sistema):
                 custos[nome] = padrao if individual is None else individual
     referencia = max(1, penalidades["DEFICIT"], padrao, *custos.values())
     fisica = referencia * penalidades["FATOR_FOLGA_FISICA"]
-    m.folgas = pyo.VarList(domain=pyo.NonNegativeReals)
-    m.linhas_com_folga = []
+    if not hasattr(m, "folgas"):
+        m.folgas = pyo.VarList(domain=pyo.NonNegativeReals, initialize=0)
+        m.linhas_com_folga = []
+    if componentes is None:
+        componentes = m.component_objects(pyo.Constraint, active=True)
     parcelas = {True: [], False: []}
-    for componente in m.component_objects(pyo.Constraint, active=True):
+    for componente in componentes:
         nome = componente.local_name
         eh_fisica = nome in FISICAS
         custo = fisica * FISICAS[nome] if eh_fisica else custos.get(nome, padrao)
@@ -43,19 +69,21 @@ def abrir_folgas(m, sistema):
                 # A FCF está em mil R$ e cada linha foi dividida por uma escala própria.
                 peso = 1000 * penalidades["FATOR_FOLGA_FISICA"] * m.escalas_fcf[r.index()]
             parcelas[eh_fisica].append(peso * (positiva + negativa))
-            m.linhas_com_folga.append((r, inferior, corpo, superior, igualdade, peso))
+            escala = (_fator_escala(corpo) if nome.startswith(("RE_", "RH_"))
+                      or nome in ("limites_fpha", "limite_grupo_fpha") else 1)
+            m.linhas_com_folga.append((r, inferior, corpo, superior, igualdade, peso, escala))
             ajustado = corpo + positiva - negativa
-            r.set_value((inferior, ajustado, superior))
-    m.pen_slack.set_value(pyo.quicksum(parcelas[False]))
-    m.pen_fisica.set_value(pyo.quicksum(parcelas[True]))
+            _definir_linha(r, inferior, ajustado, superior, escala)
+    m.pen_slack.set_value(m.pen_slack.expr + pyo.quicksum(parcelas[False]))
+    m.pen_fisica.set_value(m.pen_fisica.expr + pyo.quicksum(parcelas[True]))
 
 
-def aplicar_relaxacoes(m, registrar_ajuste, tolerancia=1e-7):
-    """Retira todas as folgas e incorpora o desvio adicional de cada linha."""
+def aplicar_relaxacoes(m, registrar_ajuste, tolerancia=1e-7, manter_folgas=False):
+    """Incorpora o desvio de cada linha e opcionalmente mantém as folgas penalizadas."""
     if not hasattr(m, "ajustes_balancos"):
         m.ajustes_balancos = {}
     quantidade = 0
-    for r, inf, corpo, sup, igualdade, custo in m.linhas_com_folga:
+    for i, (r, inf, corpo, sup, igualdade, custo, escala) in enumerate(m.linhas_com_folga):
         # Um método de pontos interiores pode devolver folgas pequenas em ambos
         # os sentidos, inclusive em linhas satisfeitas. Medir a violação da linha original.
         realizado = pyo.value(corpo)
@@ -76,7 +104,16 @@ def aplicar_relaxacoes(m, registrar_ajuste, tolerancia=1e-7):
                 sup = sup + desvio
             else:
                 inf = inf + desvio
-        r.set_value((inf, corpo, sup))
+            if manter_folgas:
+                # O corpo da linha já contém as folgas e sua escala. Atualizar
+                # apenas os limites conserva as unidades e os pesos das folgas.
+                r.set_value((None if inf is None else inf / escala, r.body,
+                             None if sup is None else sup / escala))
+                m.linhas_com_folga[i] = (r, inf, corpo, sup, igualdade, custo, escala)
+        if not manter_folgas:
+            _definir_linha(r, inf, corpo, sup, escala)
+    if manter_folgas:
+        return quantidade
     m.pen_slack.set_value(0)
     m.pen_fisica.set_value(0)
     del m.linhas_com_folga

@@ -4,17 +4,45 @@ O status `infeasible` indica que o solver comprovou inviabilidade. Limite de tem
 
 ## Controles em config.json
 
-Com `HABILITA_PL_INICIAL: true`, o despacho começa pelo PL físico, sem folgas, preservando a função objetivo e os domínios das variáveis. Permanecem ativas as famílias físicas cadastradas em `core/diagnostico.py`: balanços hídrico e energético, evaporação, limites físicos de volume, engolimento e FPHA. A meta operativa de armazenamento final, quando habilitada, entra no despacho com folgas. Os máximos de geração térmica, oferta renovável e bombeamento também são preservados. Os mínimos operativos dessas três famílias voltam no despacho com folgas. A etapa ajusta o engolimento até a tolerância hidráulica e aparece como `pl_inicial_fisico` nos registros. Em caso de sucesso, o despacho com folgas parte do último ótimo e resolve uma vez por tentativa com os limites vigentes. A partida física fica fora da contagem das tentativas de convergência.
+### Revisão do código do despacho
 
-Com `AJUSTAR_ENGOLIMENTO_APENAS_NO_PL_INICIAL: true`, o recálculo hidráulico termina no PL físico inicial. As tentativas de convergência seguintes usam os limites vigentes e aplicam a política habitual de folgas e penalidades. Se a partida física falhar, o log avisa que esses limites ficaram sem confirmação de convergência. Com a flag em `false` ou ausente, o despacho final reavalia o engolimento, e o despacho com folgas também o ajusta se a partida física falhar ou estiver desabilitada.
+| Área | Resultado da revisão |
+|---|---|
+| Cadastros e configuração | O cadastro define os submercados. Os antigos contadores `SUBMERCADOS` e `REE` serviam apenas à apresentação no terminal. A leitura de planilhas usa Excel diretamente e o horizonte vem de `PER_INI` e `PER_FIM`. |
+| Montagem do PL | O corte renovável reportado é a oferta disponível menos a geração despachada. A variável independente `curtail` estava ausente das restrições e da função objetivo. Sua retirada evita 26.040 variáveis Pyomo no mês de 744 horas, considerando os sete submercados e as cinco fontes habilitadas para corte. |
+| Execução e diagnóstico | O despacho controla a entrada de RE, RH e folgas por etapa. A tolerância de transferência é aplicada sobre os limites originais, antes do recálculo de engolimento. O HiPO pode usar IPX para refinamento interno mesmo com uma única chamada ao solver por etapa. |
+| Cascatas e balanço | O desenho e o arquivo de montantes compartilham o mapa que atravessa UHEs fora da simulação. O balanço do PL usa as ligações diretas entre UHEs simuladas. No cadastro deste estudo, as ligações coincidem. Um estudo que omita uma UHE intermediária exige definir como agregar os tempos de viagem para representar essa ligação no balanço. |
+| Relatórios e visualização | Os logs identificam a execução corrente. As planilhas são gravadas após o ótimo final. Se uma execução falhar em uma pasta já usada, as planilhas anteriores podem continuar disponíveis no visualizador. O evento final em `inviab.log` identifica se a execução chegou ao ótimo. |
 
-Com `METODO_LP: "hipo"` e `HABILITA_CROSSOVER: true`, o despacho solicita pontos interiores e crossover em todos os PLs, inclusive nas reotimizações de engolimento e nas novas tentativas de convergência. Entre PLs, o programa envia os últimos valores primais ótimos ao HiGHS e descarta a base anterior para permitir uma nova resolução por pontos interiores. O solver controla a inicialização interna da barreira. O arquivo `highs.log` registra o método executado e o resultado do crossover. Se a base obtida pelo crossover for imprecisa, o próprio HiGHS pode realizar iterações de refinamento com simplex no mesmo PL. Quando o HiPO informa que omitiu o crossover e o solver declara ótimo, o programa repete o PL com HiPO, crossover ativado e presolve desligado. Uma segunda omissão gera o término `crossover_nao_executado`.
+### Sequência de execução
 
-`GAP_CONVERGENCIA` configura a tolerância de otimalidade do PL em cada etapa do despacho. Use uma fração, por exemplo `0.001` para 0,1%. O valor alimenta as opções `optimality_tolerance` e `ipm_optimality_tolerance` do HiGHS. O engolimento tem um critério próprio em m³/s.
+Para usar a GPU NVIDIA nas quatro etapas, configure `"METODO_LP": "gpu_nvidia"` e
+`"SOLVER": "appsi_highs"` em `config.json`. O padrão do estudo continua sendo
+`hipo`. No modo NVIDIA, a interface envia `solver=hipdlp` e aplica
+`GAP_CONVERGENCIA` à tolerância de otimalidade do PDLP. O presolve e a montagem
+Pyomo continuam na CPU.
 
-O despacho começa com todas as restrições ativas dotadas de folgas contínuas penalizadas. O primeiro ótimo determina o ajuste de cada linha e hora. O ajuste é medido na expressão original da restrição. Na primeira tentativa de convergência, desvios de até 1e-7 na unidade da linha são tratados como ruído numérico. Em uma nova tentativa de convergência, qualquer desvio remanescente pode ser transferido. Em uma desigualdade, amplia-se apenas o lado violado. Em uma igualdade, desloca-se o lado direito pelo desvio líquido, preservando a igualdade. Em seguida, o programa remove as variáveis de folga e resolve novamente. Os ajustes valem somente para a execução em curso.
+O interpretador que executa o SIRIUS precisa carregar uma versão do **highspy**
+com HiPDLP compilado com `-DCUPDLP_GPU=ON`, compatível com o driver e o CUDA
+Toolkit. Compilar apenas o executável de linha de comando não substitui a biblioteca
+Python usada pelo APPSI. Antes da montagem, um PL de uma variável, com presolve
+desligado, verifica o backend e grava a identificação em `highs.log`. Uma instalação
+que informe CPU encerra o modo NVIDIA nessa verificação.
+[Compilação CUDA do HiGHS](https://ergo-code.github.io/HiGHS/stable/installation/#Building-HiGHS-with-NVidia-GPU-support) ·
+[Aceleração por GPU](https://ergo-code.github.io/HiGHS/dev/guide/gpu/)
 
-`MAX_CICLOS_RELAXACAO` é um inteiro positivo e inclui a primeira tentativa de convergência. O padrão é 3. Se o solver terminar sem comprovar o ótimo ou o engolimento não convergir, a próxima tentativa parte dos ajustes e dos coeficientes de engolimento já obtidos. Após um ótimo, cada PL seguinte recebe do Pyomo os valores primais da última solução ótima, inclusive entre etapas e tentativas de convergência. As folgas recém-abertas começam em zero. Um PL inviável conserva a última partida disponível. O primeiro ótimo sem folgas encerra a execução e gera os relatórios, inclusive no modo de validação. Ao esgotar as tentativas de convergência, o programa publica os relatórios do último despacho ótimo com folgas, com os duais e as penalidades daquela solução. O resumo identifica a etapa e a tentativa de origem. Se nenhum despacho com folgas atingiu o ótimo, o programa registra a falha.
+Cada etapa resolve um PL. A partir da segunda, o solver recebe os valores primais do ótimo anterior.
+
+1. Balanços físicos de água e energia, produção, evaporação, volumes e capacidades máximas, com folgas penalizadas.
+2. Inclusão das restrições RE e dos mínimos de geração térmica e renovável.
+3. Inclusão das restrições RH, do mínimo de bombeamento, da meta de armazenamento e dos cortes de custo futuro habilitados.
+4. Resolução com os ajustes identificados no terceiro ótimo. Cada desigualdade conserva o lado satisfeito. Cada igualdade violada recebe um deslocamento pelo desvio líquido. A tolerância é de 1e-7 na unidade original da linha.
+
+Em `config.json`, `HABILITA_FOLGAS_ULTIMO_PL` controla a quarta etapa. Com `false` (padrão), o modelo remove as folgas. Com `true`, mantém as folgas físicas e operativas e seus custos originais. A quarta etapa recebe o engolimento atualizado em ambos os modos. As penalidades finais incidem sobre os desvios adicionais em relação aos limites já ajustados.
+
+O estudo usa HiPO com `run_crossover=choose`. O HiGHS decide se executa o crossover. As linhas da FPHA e as restrições RE e RH são reescaladas por potências de dois quando os coeficientes permitem. Os ajustes e custos das folgas são medidos nas unidades originais. Uma etapa sem ótimo encerra a execução e registra o motivo. Os relatórios de despacho são gerados após o ótimo da quarta etapa.
+
+`GAP_CONVERGENCIA` configura as tolerâncias de otimalidade do HiGHS. O estudo usa 0,001.
 
 | Chave | Efeito de `false` |
 |---|---|
@@ -33,7 +61,7 @@ Ative `HABILITA_ENGOLIMENTO_MAXIMO` para aplicar o cálculo da seção 9.16 do M
 
 Para cada grupo ativo, o limite hidráulico de uma máquina é `QEF × (queda líquida / HEF média)^FATOR_ENG`, com a HEF ponderada pelo número de máquinas da usina. O limite do gerador é `POTEF / (PROD_ESP × queda líquida)`. Aplica-se o menor dos dois e zera-se o limite em queda não positiva. Essa conversão de potência usa a queda da iteração, inclusive quando o despacho usa produção constante.
 
-Compare `qtur` com `qmax_eng` em `hidro.xlsx`. Ambos estão em m³/s e o segundo soma os limites efetivamente aplicados às máquinas. Em `highs.log`, cada despacho ótimo registra a maior variação entre limite aplicado e recalculado, somando as diferenças absolutas das máquinas de cada UHE/hora. A tolerância é 0,1 m³/s. A cada PL todas as UHEs e horas são verificadas. Somente os pares UHE/hora acima da tolerância recebem novos limites para o PL seguinte. Com as curvas de jusante, o próximo despacho aplica metade da correção e admite até 100 iterações. Com cota fixa, aplica a correção completa em até 20. Atingir o limite sem convergir aciona a próxima tentativa de convergência disponível.
+Compare `qtur` com `qmax_eng` em `hidro.xlsx`. Ambos estão em m³/s e o segundo soma os limites efetivamente aplicados às máquinas. Depois dos três primeiros ótimos, os limites são recalculados a partir da solução e atualizados para o PL seguinte quando o desvio por UHE/hora supera 0,1 m³/s. O log registra o maior desvio e o número de limites atualizados. O quarto PL recebe tanto os ajustes medidos no terceiro quanto os novos limites de engolimento. A mudança dos limites pode afetar a viabilidade final.
 
 ## Polinômios de jusante
 
@@ -57,7 +85,7 @@ Em `hidro.xlsx`, filtre `afogamento_habilitado` e examine `correcao_afogamento_m
 
 Os cortes ficam em `sistema/cortes_fpha.json`. Com `REUTILIZAR_CORTES_FPHA = true`, o modelo compara a assinatura dos parâmetros numéricos que definem a grade e a FPH e confere a integridade dos coeficientes. Se o arquivo faltar, estiver ilegível ou a assinatura diferir, recalcula o conjunto e substitui o arquivo após concluir a gravação. Com `false`, recalcula na montagem do modelo. Os demais modos de produção dispensam a leitura dos dados e cortes da FPHA.
 
-**Construção da superfície.** São amostrados a cota de montante, o canal de fuga, as perdas habilitadas e a produtividade específica de cadastro. A construção fixa o remanso e o afogamento no nível inicial do reservatório a jusante. A grade em `sistema/dados_fpha.yaml` usa cinco pontos de vazão por UHE. Usinas com volume útil positivo usam cinco pontos de volume, incluindo os dois extremos físicos. Na regularização diária os pontos são equidistantes. Na semanal ou mensal, os três interiores ficam na janela de 2% do volume útil em torno do inicial, ajustada aos limites físicos. Usinas a fio d’água (VOLMAX igual a VOLMIN) usam apenas o volume fixo. A grade de turbinamento vai de zero à vazão nominal ou, com engolimento habilitado, ao teto obtido pelas capacidades de turbina e gerador. O SIRIUS calcula as faces superiores da envoltória e ajusta seu fator multiplicativo por mínimos quadrados em 30 pontos da janela.
+**Construção da superfície.** São amostrados a cota de montante, o canal de fuga, as perdas habilitadas e a produtividade específica de cadastro. A construção fixa o remanso e o afogamento no nível inicial do reservatório a jusante. A grade em `sistema/dados_fpha.yaml` declara `nv` e `nq` por código de usina. Todas usam cinco pontos de vazão. Reservatórios usam os dois extremos físicos do volume. Usinas com volume fixo usam um ponto. A grade de turbinamento vai de zero à vazão nominal ou, com engolimento habilitado, ao teto obtido pelas capacidades de turbina e gerador. O SIRIUS calcula as faces superiores da envoltória e ajusta seu fator multiplicativo por mínimos quadrados em 30 pontos da janela.
 
 **Vazão lateral.** As MLTs mensais por posto estão em `sistema/mlt.yaml`, extraídas de `mlt.dat`. Os fatores de `vazaolateral.csv` estão em `sistema/dados_fpha.yaml`. O cálculo usa o vertimento conforme o cadastro e aplica os fatores específicos de Itaipu, Belo Monte e Fontes AB/C. As influências externas usam as defluências e incrementais da mesma hora do estudo. Para Belo Monte, a contribuição incremental 314 usa a série da UHE 314 (Pimental). A faixa de ajuste lateral vai até duas vezes a MLT do posto, usando o maior mês do horizonte, ou até a vazão nominal para posto sem MLT positiva. A secante utiliza o trecho decrescente da produção. A extensão linear das faces admite geração zero durante cheias em todo o domínio de vazões do PL. Essa extensão pode superestimar a geração sob vertimento alto.
 
@@ -67,7 +95,7 @@ Os cortes ficam em `sistema/cortes_fpha.json`. Com `REUTILIZAR_CORTES_FPHA = tru
 
 As restrições RH e RE usam seu `CUSTO_FOLGA`. Para limites operativos sem custo individual, o valor vem de `FOLGA_OPERATIVA` em `sistema/penalidades.yaml`. A penalidade física multiplica o maior custo entre déficit, folga operativa padrão e custos individuais ativos (com piso de R$ 1) por `FATOR_FOLGA_FISICA`. Ela se aplica aos balanços, à evaporação, aos limites de volume e meta final, ao engolimento e a todas as linhas da FPHA, incluindo potência instalada. Desvios de armazenamento em hm³ são divididos por 0,0036 para obter o equivalente em m³/s durante uma hora. Para os cortes de custo futuro, a penalidade é o desvio em reais multiplicado pelo fator, revertendo a escala numérica de cada corte. Os domínios das variáveis, os limites numéricos de cadastro do modelo e a ausência de equipamentos ou fontes desabilitadas continuam definindo o espaço de decisão.
 
-Em `inviab.log`, os eventos `tentativa` identificam a tentativa de convergência, a etapa e o término. Cada `violacao` informa a linha do PL, o lado, os limites antes e depois do ajuste e seu custo. Os valores usam a orientação e a escala da linha no Pyomo. O evento `penalidades_relaxacao` separa os custos físicos e operativos do primeiro despacho de cada tentativa de convergência. As parcelas finais da função objetivo e os CMOs correspondem ao despacho com os limites ajustados e sem custos de folga. Nos relatórios, as colunas de água e energia adicionada ou retirada representam os ajustes fixos acumulados dos balanços. Em `hidro.xlsx`, compare `qevap` com `qevap_calculada` para identificar o ajuste de evaporação.
+Em `inviab.log`, os eventos `etapa` identificam a ordem, o método e o término. Cada `violacao` informa a linha do PL, o lado, os limites antes e depois do ajuste e seu custo. O evento `penalidades_relaxacao` separa os custos físicos e operativos do terceiro despacho. O evento `parcelas_objetivo` informa as penalidades do despacho final. Nos relatórios, as colunas de água e energia adicionada ou retirada incluem o ajuste fixo e o desvio líquido adicional dos balanços. Em `hidro.xlsx`, compare `qevap` com `qevap_calculada` para identificar o ajuste de evaporação.
 
 ## Janeiro de 2026
 

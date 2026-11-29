@@ -31,6 +31,25 @@ def caso():
 
 
 class CicloRelaxacaoTest(unittest.TestCase):
+    def test_folgas_no_ultimo_pl_penalizam_apenas_desvio_adicional(self):
+        m, sistema = caso()
+        sistema["config"].update(HABILITA_FOLGAS_ULTIMO_PL=True, NUMERO_THREADS=0)
+        m.teto = pyo.Param(initialize=16, mutable=True)
+        m.RH_8 = pyo.Constraint(expr=32*m.x <= m.teto)
+        m.qmax_maq = pyo.Param(initialize=1, mutable=True)
+        eventos = io.StringIO()
+        with patch.object(execucao.model, "build", return_value=m), \
+             patch.object(execucao, "recalcular_limites", return_value=({}, 0)), \
+             patch.object(execucao, "_atualizar_engolimento",
+                          side_effect=lambda *_: m.teto.set_value(8) if hasattr(m, "ajustes_balancos") else None), \
+             patch.object(execucao.read_data, "report"):
+            execucao._resolver(sistema, Path("."), io.StringIO(), eventos)
+        registros = list(map(json.loads, eventos.getvalue().splitlines()))
+        self.assertEqual([e["etapa"] for e in registros if e["evento"] == "etapa"],
+                         ["fisicas", "eletricas", "hidraulicas", "com_folgas"])
+        self.assertAlmostEqual(registros[-2]["folgas_operativas"], 8 * 5, places=4)
+        self.assertAlmostEqual(registros[-2]["folgas_fisicas"], 0, places=4)
+
     def test_transfere_apenas_desvios_e_remove_variaveis(self):
         m, sistema = caso()
         abrir_folgas(m, sistema)
@@ -45,32 +64,33 @@ class CicloRelaxacaoTest(unittest.TestCase):
         Highs().solve(m)
         self.assertEqual(pyo.value(m.obj), 0)
 
-    def test_reabre_com_limites_acumulados_e_respeita_maximo(self):
-        for maximo in (1, 2):
-            with self.subTest(maximo=maximo):
-                m, sistema = caso()
-                sistema["config"]["MAX_CICLOS_RELAXACAO"] = maximo
-                fases = []
-                def resolver(solver, modelo, metodo, log):
-                    self.assertEqual(metodo, "hipo")
-                    fases.append(hasattr(modelo, "folgas"))
-                    if len(fases) == 2:
-                        self.assertEqual(modelo.RE_7.lb, 1)
-                        return "infeasible"
-                    Highs().solve(modelo)
-                    return "optimal"
-                eventos = io.StringIO()
-                with patch.object(execucao.model, "build", return_value=m), \
-                     patch.object(execucao, "_criar_solver"), \
-                     patch.object(execucao, "_resolver_com_engolimento", side_effect=resolver), \
-                     patch.object(execucao.read_data, "report") as relatorio:
-                    execucao._resolver(sistema, Path("."), io.StringIO(), eventos)
-                    self.assertEqual(relatorio.call_count, 1 if maximo == 1 else 3)
-                self.assertEqual(fases, [True, False] * maximo)
-                resumo = json.loads(eventos.getvalue().splitlines()[-1])
-                self.assertEqual(resumo["violacoes"], 3)
-                self.assertEqual(resumo["ciclo"], maximo)
-                self.assertEqual(resumo["tentativa"], "com_folgas" if maximo == 1 else "sem_folgas")
-                parcelas = json.loads(eventos.getvalue().splitlines()[-2])
-                self.assertEqual(parcelas["folgas_fisicas"], 3000 if maximo == 1 else 0)
-                self.assertEqual(parcelas["folgas_operativas"], 7 if maximo == 1 else 0)
+    def test_quatro_etapas_e_atualizacoes_entre_pls(self):
+        m, sistema = caso()
+        m.RH_8 = pyo.Constraint(expr=32*m.x <= 16)
+        m.RH_9 = pyo.Constraint(expr=m.x <= 4)
+        m.qmax_maq = pyo.Param(initialize=2, mutable=True)
+        sistema["config"]["NUMERO_THREADS"] = 0
+        fases = []
+        original = execucao._solucionar
+
+        def resolver(solver, modelo, metodo, log):
+            fases.append((m.RE_7.active, m.RH_8.active, hasattr(m, "folgas")))
+            return original(solver, modelo, metodo, log)
+
+        eventos = io.StringIO()
+        with patch.object(execucao.model, "build", return_value=m), \
+             patch.object(execucao, "_solucionar", side_effect=resolver), \
+             patch.object(execucao, "recalcular_limites", return_value=({}, 0)) as recalcular, \
+             patch.object(execucao.read_data, "report") as relatorio:
+            execucao._resolver(sistema, Path("."), io.StringIO(), eventos)
+            relatorio.assert_called_once()
+        self.assertEqual(fases, [(False, False, True), (True, False, True),
+                                 (True, True, True), (True, True, False)])
+        self.assertEqual(recalcular.call_count, 3)
+        registros = list(map(json.loads, eventos.getvalue().splitlines()))
+        self.assertEqual(registros[-1]["violacoes"], 4)
+        rh = next(e for e in registros if e.get("restricao") == "RH_8")
+        self.assertAlmostEqual(rh["ajuste"], 16)
+        self.assertEqual(m.RH_8.ub, 1)
+        self.assertEqual(m.RH_9.ub, 4)
+        self.assertEqual(pyo.value(m.obj), 0)
