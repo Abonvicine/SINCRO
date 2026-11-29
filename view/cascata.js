@@ -50,7 +50,7 @@ async function lerCascata(estudo){
     posicionar(fim,0);
   }
   if(!usinas.size || [...usinas.values()].some(u=>!u.fim))throw Error("Cascata vazia ou com ciclo em cascatas.txt.");
-  return {usinas,finais,fonte:cadastro?"uhe_modif.xlsx do caso":"cadastro_uhe.xlsx atual do projeto"};
+  return {usinas,finais,fonte:cadastro?"uhe_modif.xlsx do caso":"sistema/cadastro_uhe.yaml atual do projeto"};
 }
 
 async function mostrarCascata(estudo,host,token){

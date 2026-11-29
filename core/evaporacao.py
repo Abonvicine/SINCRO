@@ -20,7 +20,7 @@ def criar_evaporacao(m, sist):
         cadastro = sist["uhe"][uhe]
         for campo in (f"{prefixo}{i}" for prefixo in ("PCV", "PAC") for i in range(5)):
             if not isinstance(cadastro.get(campo), Real) or not isfinite(cadastro[campo]):
-                raise ValueError(f"cadastro_uhe.xlsx, UHE {uhe}: {campo} ausente ou inválido")
+                raise ValueError(f"sistema/cadastro_uhe.yaml, UHE {uhe}: {campo} ausente ou inválido")
         pcv = [cadastro[f"PCV{i}"] for i in range(5)]
         pac = [cadastro[f"PAC{i}"] for i in range(5)]
         inicial = m.volmin[uhe] + m.v_util[uhe]

@@ -55,22 +55,24 @@ class HighsDespacho(Highs):
 
 
 def _reduzir_horizonte(sistema):
-    """Seleciona o número configurado de horas e conserva o histórico de defluências."""
+    """Recorta as séries horárias ao período do despacho e à janela de defluências."""
     config = sistema["config"]
     formato = "%d/%m/%Y %H:%M"
     inicio = datetime.strptime(config["PER_INI"], formato)
-    horas = config.get("HORAS_VALIDACAO", 6)
-    if type(horas) is not int or horas < 1:
-        raise ValueError("HORAS_VALIDACAO deve ser um inteiro positivo")
-    fim = min(datetime.strptime(config["PER_FIM"], formato), inicio + timedelta(hours=horas - 1))
+    fim = datetime.strptime(config["PER_FIM"], formato)
     if fim < inicio:
         raise ValueError("PER_FIM deve ser igual ou posterior a PER_INI")
-    campo("Período de validação", f"{inicio:{formato}} a {fim:{formato}}")
+    if config.get("MODO_VALIDACAO"):
+        # A hora inicial já conta como a primeira das 12 horas de validação.
+        fim = min(fim, inicio + timedelta(hours=11))
+        campo("Período de validação", f"{inicio:{formato}} a {fim:{formato}}")
+    historico = inicio - timedelta(hours=max(sistema["tviag"].values(), default=0))
     return {
         **sistema,
         "config": {**config, "PER_FIM": fim.strftime(formato)},
         "demanda": {t: v for t, v in sistema["demanda"].items() if inicio <= t <= fim},
         "vazoes": [r for r in sistema["vazoes"] if inicio <= r["PER"] <= fim],
+        "defluencias": [r for r in sistema["defluencias"] if historico <= r["PER"] <= inicio],
         "renovaveis": {
             sub: [r for r in registros if inicio <= r["PER"] <= fim]
             for sub, registros in sistema["renovaveis"].items()
@@ -134,9 +136,10 @@ def _solucionar(solver, m, metodo, log):
 def _atualizar_engolimento(m, novos):
     if hasattr(m, "limite_eng_local"):
         atualizar_limites_locais(m, novos)
-        return
     usa_curvas = hasattr(m, "curvas_jus")
     for chave, limite in novos.items():
+        if hasattr(m, "limite_eng_local") and chave in m.limite_eng_local:
+            continue
         if usa_curvas:
             limite = (m.qmax_maq[chave].value + limite) / 2
         m.qmax_maq[chave] = limite
@@ -153,9 +156,11 @@ def _criar_solver(config, highs):
     if "GAP_CONVERGENCIA" in config:
         gap = config["GAP_CONVERGENCIA"]
         opcoes["optimality_tolerance"] = gap
-        tolerancia = ("pdlp_optimality_tolerance" if config.get("METODO_LP") == "gpu_nvidia"
-                      else "ipm_optimality_tolerance")
-        opcoes[tolerancia] = gap
+        if config.get("METODO_LP") == "gpu_nvidia":
+            # O HiGHS também verifica os resíduos primais e duais a 1e-7.
+            opcoes["pdlp_optimality_tolerance"] = min(gap, 1e-7)
+        else:
+            opcoes["ipm_optimality_tolerance"] = gap
     opcoes["threads"] = config["NUMERO_THREADS"]
     opcoes["presolve"] = "choose"
     opcoes["parallel"] = "choose"
@@ -229,8 +234,7 @@ def _gerar_relatorios(m, config, saidas):
 
 
 def _resolver(sistema, saidas, highs, inviabilidades):
-    if sistema["config"].get("MODO_VALIDACAO"):
-        sistema = _reduzir_horizonte(sistema)
+    sistema = _reduzir_horizonte(sistema)
     config = sistema["config"]
     metodo = _parametros_execucao(config)
     if metodo == "gpu_nvidia":

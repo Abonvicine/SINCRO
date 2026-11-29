@@ -71,9 +71,9 @@ def _hidreletricas(m, cadastro, iniciais, aplicar_perdas=True):
     for cod, uhe in (cadastro.items() if aplicar_perdas else ()):
         tipo, perda = uhe.get("TIPO_PERDAS"), uhe.get("PERDAS")
         if tipo not in (1, 2):
-            raise ValueError(f"cadastro_uhe.xlsx, UHE {cod}: TIPO_PERDAS inválido ({tipo}); use 1 (%) ou 2 (m)")
+            raise ValueError(f"sistema/cadastro_uhe.yaml, UHE {cod}: TIPO_PERDAS inválido ({tipo}); use 1 (%) ou 2 (m)")
         if not isinstance(perda, Real) or not isfinite(perda) or perda < 0 or (tipo == 1 and perda > 100):
-            raise ValueError(f"cadastro_uhe.xlsx, UHE {cod}: PERDAS={perda} inválido para TIPO_PERDAS={tipo}")
+            raise ValueError(f"sistema/cadastro_uhe.yaml, UHE {cod}: PERDAS={perda} inválido para TIPO_PERDAS={tipo}")
     m.tipo_perdas = pyo.Param(m.uhe, initialize=coluna("TIPO_PERDAS") if aplicar_perdas else 2, within=pyo.Integers)
     m.perdas = pyo.Param(m.uhe, initialize=coluna("PERDAS") if aplicar_perdas else 0, within=dominio)
     m.v_util = pyo.Param(m.uhe, initialize=volume_util("VUTIL"), domain=dominio)

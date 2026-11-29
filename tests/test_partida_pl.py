@@ -19,7 +19,9 @@ class PartidaPLTest(unittest.TestCase):
                 termination_condition=SimpleNamespace(name="unknown"))):
             _solucionar(solver, pyo.ConcreteModel(), metodo, log)
         self.assertEqual(solver.highs_options["solver"], "hipdlp")
-        self.assertEqual(solver.highs_options["pdlp_optimality_tolerance"], 0.001)
+        self.assertEqual(solver.highs_options["pdlp_optimality_tolerance"], 1e-7)
+        config["GAP_CONVERGENCIA"] = 1e-9
+        self.assertEqual(_criar_solver(config, log).highs_options["pdlp_optimality_tolerance"], 1e-9)
 
     def test_verifica_dispositivo_informado_pelo_highs(self):
         for dispositivo in ("CPU", "GPU", "GPU\nCUDA device: NVIDIA", "GPU\nHIP device: AMD"):

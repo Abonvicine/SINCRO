@@ -42,7 +42,9 @@ def demanda(path, sub=None):
 
 
 def ler_cadastro(datafile):
-    """Indexa o cadastro de usinas pelo código da primeira coluna."""
+    """Lê o cadastro por código de usina."""
+    if Path(datafile).suffix.lower() == ".yaml":
+        return parse_yaml(datafile)
     return pd.read_excel(datafile, index_col=0).to_dict("index")
 
 
@@ -111,7 +113,7 @@ def report(m,config, outpath = "./Saidas"):
                 "qdesv": pyo.value(m.dv[i,t]),
                 "qbomb": pyo.value(m.b[i,t]),
                 "ghidro": pyo.value(m.gh[i,t]),
-                **(diagnostico_fpha(m, i, t) if hasattr(m, "cortes_fpha") else {}),
+                **(diagnostico_fpha(m, i, t) if i in getattr(m, "uhe_fpha", ()) else {}),
                 "folga_agua_adicionada": max(agua, 0),
                 "folga_agua_retirada": max(-agua, 0),
                 **({"qevap_calculada": pyo.value(m.qevap_calculada[i, t]),
@@ -333,7 +335,7 @@ def carregar_sistema(pasta, config, saidas=Path("Saidas")):
         if config[habilitada]:
             caminho = entradas / f"{arquivos_yaml[chave]}.xlsx"
             sistema[f"{chave}_limites"] = ler_limites(caminho, sistema[chave])
-    cadastro = ler_cadastro(entradas / "cadastro_uhe.xlsx")
+    cadastro = ler_cadastro(pasta / "sistema" / "cadastro_uhe.yaml")
     if config["HABILITA_MOD_HIDRO"]:
         alteracoes = modif(entradas / "modifs.xlsx")
         cadastro = utils.apply_modifs(cadastro, alteracoes, save_file=True, filepath=saidas / "uhe_modif.xlsx")
@@ -350,18 +352,11 @@ def carregar_sistema(pasta, config, saidas=Path("Saidas")):
         "uhe_init": hidro_init,
         "usos_consultivos": (ler_usos_consultivos(entradas / "usos_consultivos.xlsx", hidro_init)
                              if config.get("HABILITA_USOS_CONSULTIVOS", True) else []),
-        "ute": ler_cadastro(entradas / "cadastro_ute.xlsx"),
+        "ute": ler_cadastro(pasta / "sistema" / "cadastro_ute.yaml"),
         "ute_init": ute_init(entradas / "term_init.xlsx"),
         "demanda": demanda(entradas / "demanda.xlsx", sub=sistema["sub"]),
         "renovaveis": unsi(entradas / "renovaveis.xlsx", sub=sistema["sub"]),
         "vazoes": vazoes(entradas / "vazoes.xlsx"),
         "defluencias": vazoes(entradas / "defluencias.xlsx"),
     })
-    if "dados_fpha" in sistema:
-        origens = {j for d in sistema["dados_fpha"]["influencias"].values()
-                   for j in d.get("incrementais", {})}
-        sistema["max_incremental_fpha"] = {
-            j: max((r["VAZ_INCR"] for r in sistema["vazoes"] if r["COD"] == j), default=0)
-            for j in origens
-        }
     return sistema

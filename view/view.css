@@ -38,3 +38,4 @@ th{background:#edf3fa;color:#33516f}td{border-color:#e3eaf1}.filters select,.fil
 .cascadeViewport g.selecionada>:first-child,.cascadeViewport g:focus>:first-child{stroke:#06234d;stroke-width:3px}
 .fphaPlot{display:block;width:100%;max-height:260px;margin-top:12px}
 .fphaPlot text{fill:var(--muted);font:11px "Segoe UI",sans-serif}
+.mixFilters{border:0;padding:0;min-width:0}.mixFilters legend{padding:0 0 6px;font-weight:600}.mixFilters label{display:inline-flex;align-items:center;gap:5px;cursor:pointer}.mixFilters input{margin:0;accent-color:#087569}

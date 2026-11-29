@@ -1,6 +1,6 @@
 "use strict";
 const reports = {
-  balanco: ["Balanço por submercado", "balanco_submercado.xlsx", "Submercado"],
+  balanco: ["Balanço energético", "balanco_submercado.xlsx", "Abrangência"],
   cmo: ["Custo marginal", "cmo.xlsx", "Submercado"],
   hidro: ["Hidrelétricas", "hidro.xlsx", "UHE"],
   termicas: ["Termelétricas", "termicas.xlsx", "UTE"],
@@ -76,6 +76,20 @@ async function load(s, key) {
   }
   return s.cache.get(key);
 }
+function balanceWithTotal(data) {
+  if (!data) return null;
+  const markets = Object.values(data.groups);
+  if (!markets.length) return data;
+  const times = new Set(markets.flatMap(series => Object.keys(series)));
+  const total = {};
+  for (const time of times) {
+    const rows = markets.map(series => series[time]);
+    total[time] = data.columns.map((_, i) =>
+      rows.every(row => row?.[i] != null) ? rows.reduce((sum, row) => sum + row[i], 0) : null
+    );
+  }
+  return {...data, groups: {...data.groups, SIN: total}};
+}
 async function changeReport() {
   const token = ++generation;
   $("results").hidden = true; $("status").textContent = "Lendo resultados…";
@@ -97,12 +111,15 @@ async function changeReport() {
     $("entityLabel").textContent = info[2];
     const [a,b] = input ? [await readInput(report),null] : await Promise.all([load(selected.A,report), load(selected.B,report)]);
     if (token !== generation) return;
-    dataA=a; dataB=b;
+    dataA=report==="balanco" ? balanceWithTotal(a) : a;
+    dataB=report==="balanco" ? balanceWithTotal(b) : b;
     if (!a && !b) {options($("metric"),[],String);options($("entity"),[],String);throw Error("Relatório ausente. Escolha uma pasta com "+reports[report][1]+".");}
     const keys = [...new Set([...(a?.columns||[]),...(b?.columns||[])])];
     const entities = [...new Set([...Object.keys(a?.groups||{}),...Object.keys(b?.groups||{})])].sort((x,y)=>x.localeCompare(y,"pt-BR",{numeric:true}));
+    if(report==="balanco" && entities.length)entities.unshift("SIN");
     options($("metric"), keys, k=>metricInfo(k)[0]);
     options($("entity"), entities, k=>{
+      if(k==="SIN" && report==="balanco")return "SIN · Todos os submercados";
       if(info[2] in plants)return plantLabel(info[2],k);
       return report==="balanco" || report==="cmo" ? (markets[k] || "Submercado "+k) : k;
     });

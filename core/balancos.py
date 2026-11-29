@@ -87,7 +87,7 @@ def create_operative_constraints(model, sist):
     def turbinamento(m, uhe, i, t):
         if not m.maq[uhe, i]:
             return pyo.Constraint.Skip
-        if hasattr(m, "limite_eng_local"):
+        if hasattr(m, "limite_eng_local") and (uhe, i) in m.grupos_fpha:
             return m.q_maq[uhe, i, t] <= m.limite_eng_local[uhe, i, t]
         limite = m.qmax_maq[uhe, i, t] if dinamico else m.qef[uhe, i]
         return pyo.inequality(0.0, m.q_maq[uhe, i, t], limite)

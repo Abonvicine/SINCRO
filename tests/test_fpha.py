@@ -5,9 +5,11 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import numpy as np
+import pyomo.environ as pyo
 
 import read_data
 import utils
+from core.variaveis import _producao
 from core.fpha import envoltoria, obter_cortes
 
 
@@ -15,14 +17,42 @@ class TestFPHA(unittest.TestCase):
     def test_discretizacao_individual_do_estudo(self):
         pasta = Path(__file__).resolve().parents[1]
         entradas = pasta / "Dados de Entrada"
-        cadastro = utils.apply_modifs(read_data.ler_cadastro(entradas / "cadastro_uhe.xlsx"),
+        cadastro = utils.apply_modifs(read_data.ler_cadastro(pasta / "sistema" / "cadastro_uhe.yaml"),
                                       read_data.modif(entradas / "modifs.xlsx"))
-        grade = read_data.parse_yaml(pasta / "sistema/dados_fpha.yaml")["grade"]
-        self.assertEqual(grade.keys(), cadastro.keys())
-        for uhe, dados in cadastro.items():
+        configuracao = read_data.parse_yaml(pasta / "sistema/dados_fpha.yaml")
+        grade = configuracao["grade"]
+        self.assertIn(1, grade)  # Camargos, reservatório de acumulação
+        self.assertTrue({2, 44, 66, 291}.isdisjoint(grade))
+        self.assertTrue({288, 314}.issubset(grade))
+        self.assertEqual(configuracao["influencias"][288], {
+            "turbinamento": 1, "vertimento": 1, "incrementais": {314: 0.07}, "defluencias": {314: 1},
+        })
+        for uhe in grade:
+            dados = cadastro[uhe]
             with self.subTest(uhe=uhe):
-                self.assertEqual(grade[uhe]["nv"], 2 if dados["VOLMAX"] > dados["VOLMIN"] else 1)
+                self.assertGreater(dados["VOLMAX"], dados["VOLMIN"])
+                self.assertNotIn("FICT", dados["NOME"])
+                self.assertGreater(dados["CONJ_MAQ"], 0)
+                self.assertEqual(grade[uhe]["nv"], 2)
                 self.assertEqual(grade[uhe]["nq"], 5)
+
+    def test_geracao_mista_por_grupo(self):
+        m = pyo.ConcreteModel()
+        m.uhe = pyo.Set(initialize=[1, 2])
+        m.len_vec = pyo.RangeSet(1, 2)
+        m.T = pyo.RangeSet(1)
+        m.uhe_fpha = pyo.Set(initialize=[1])
+        m.geracao_fpha = pyo.Var([(1, 1)], m.T, initialize=7)
+        m.maq = {(1, 1): 2, (1, 2): 0, (2, 1): 3, (2, 2): 1}
+        m.q_maq = pyo.Var(m.uhe, m.len_vec, m.T, initialize=5)
+        m.prod, m.pcv, m.jusmed = {2: 0.01}, {2: [90, 1]}, {2: 70}
+        m.volmin, m.v_util = {2: 10}, {2: 10}
+        m.tipo_perdas, m.perdas = {2: 2}, {2: 2}
+        _producao(m)
+        self.assertEqual(pyo.value(m.gh[1, 1]), 7)
+        self.assertAlmostEqual(pyo.value(m.gh[2, 1]), 0.38 * 20)
+        m.q_maq[2, 1, 1] = 0
+        self.assertAlmostEqual(pyo.value(m.gh[2, 1]), 0.38 * 5)
 
     def test_envoltoria_com_volume_fixo_e_trecho_nao_concavo(self):
         q = np.array([0., 1., 2., 3.])

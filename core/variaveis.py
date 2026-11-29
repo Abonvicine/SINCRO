@@ -57,13 +57,20 @@ def create_var(model, sist):
     model.qd = pyo.Expression(model.uhe, model.T_ext, rule=defluencia)
     fpha = sist["config"]["PROD_HIDR"] == "FPHA"
     if fpha:
+        grade = sist["dados_fpha"]["grade"] or {}
+        model.uhe_fpha = pyo.Set(initialize=[
+            u for u in model.uhe if u in grade and any(model.maq[u, i] for i in model.len_vec)
+        ])
+        model.grupos_fpha = pyo.Set(dimen=2, initialize=[
+            (u, i) for u in model.uhe_fpha for i in model.len_vec if model.maq[u, i]
+        ])
+        model.geracao_fpha = pyo.Var(model.grupos_fpha, model.T, domain=dominio)
         preparar_laterais(model, sist)
     if sist["config"].get("HABILITA_POLI_JUSANTE", False):
         preparar_jusante(model, sist)
+    _producao(model)
     if fpha:
         criar_fpha(model, sist)
-    else:
-        _producao_constante(model)
     return model
 
 
@@ -73,18 +80,21 @@ def queda_liquida(m, uhe, queda_bruta):
     return queda_bruta - m.perdas[uhe]
 
 
-def _producao_constante(model):
+def _producao(model):
     def produtividade_inicial(m, uhe):
         volume = m.v_util[uhe] + m.volmin[uhe]
         jusante = m.hjus_ref[uhe] if hasattr(m, "hjus_ref") else m.jusmed[uhe]
         queda = nivel_montante(m, uhe, volume) - jusante
         return max(m.prod[uhe] * queda_liquida(m, uhe, queda), 0)
 
-    model.prod_const = pyo.Expression(model.uhe, rule=produtividade_inicial)
+    selecionadas = getattr(model, "uhe_fpha", ())
+    model.prod_const = pyo.Expression([u for u in model.uhe if u not in selecionadas], rule=produtividade_inicial)
 
     def geracao_grupo(m, uhe, i, t):
         if not m.maq[uhe, i]:
             return 0.0
+        if uhe in selecionadas:
+            return m.geracao_fpha[uhe, i, t]
         return m.prod_const[uhe] * m.q_maq[uhe, i, t] * m.maq[uhe, i]
 
     def geracao_total(m, uhe, t):

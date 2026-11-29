@@ -23,7 +23,9 @@ def caso():
     m.ct = m.cdef = m.pen_vert = m.fcf = 0
     m.obj = pyo.Objective(expr=(m.pen_fisica + m.pen_slack) / 1000)
     sistema = {
-        "config": {"SOLVER": "appsi_highs", "PER_INI": "", "PER_FIM": "", "SALVAR_MODELO_TXT": False},
+        "config": {"SOLVER": "appsi_highs", "PER_INI": "01/01/2026 00:00",
+                   "PER_FIM": "01/01/2026 00:00", "SALVAR_MODELO_TXT": False},
+        "demanda": {}, "vazoes": [], "defluencias": [], "renovaveis": {}, "tviag": {},
         "penalidades": {"DEFICIT": 10, "FATOR_FOLGA_FISICA": 100, "FOLGA_OPERATIVA": 5},
         "elec_res": {7: {"CUSTO_FOLGA": 7}},
     }

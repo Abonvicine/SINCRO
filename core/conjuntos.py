@@ -11,7 +11,7 @@ def create_sets(model, sist):
     config = sist["config"]
     inicio = datetime.strptime(config["PER_INI"], "%d/%m/%Y %H:%M")
     fim = datetime.strptime(config["PER_FIM"], "%d/%m/%Y %H:%M")
-    historico = inicio - timedelta(hours=max(sist["tviag"].values()))
+    historico = inicio - timedelta(hours=max(sist["tviag"].values(), default=0))
     model.T = pyo.Set(initialize=_horas(inicio, fim))
     model.T_ant = pyo.Set(initialize=_horas(historico, inicio))
     model.T_ext = pyo.Set(initialize=_horas(historico, fim))

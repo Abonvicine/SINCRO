@@ -165,3 +165,10 @@ RE_447:
   INTERVALO: PERIODO
   VI: 0
   EXPR: INT(50,1)
+
+RE_448:
+  DESCRICAO: Exportação da Sudeste para o ANDE
+  TIPO: LIMITE
+  INTERVALO: PERIODO
+  VI: 0
+  EXPR: INT(1,50)

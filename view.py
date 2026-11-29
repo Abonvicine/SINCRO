@@ -13,6 +13,8 @@ from shutil import copyfileobj
 import webbrowser
 from zipfile import BadZipFile
 
+from yaml import YAMLError
+from read_data import ler_cadastro
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 from terminal import campo, mensagem
@@ -36,30 +38,20 @@ STATIC = {"/": ("index.html", "text/html"), "/view.css": ("view.css", "text/css"
           "/favicon.png": ("favicon.png", "image/png")}
 SHEETS = {"agua": "valor_agua.xlsx", "cadastro": "uhe_modif.xlsx"}
 INPUTS = {
-    "carga": "demanda.xlsx", "oferta": "renovaveis.xlsx",
-    "afluencia": "vazoes.xlsx", "historico": "defluencias.xlsx",
-    "UHE": "cadastro_uhe.xlsx", "UTE": "cadastro_ute.xlsx",
+    "carga": "Dados de Entrada/demanda.xlsx", "oferta": "Dados de Entrada/renovaveis.xlsx",
+    "afluencia": "Dados de Entrada/vazoes.xlsx", "historico": "Dados de Entrada/defluencias.xlsx",
+    "UHE": "sistema/cadastro_uhe.yaml", "UTE": "sistema/cadastro_ute.yaml",
 }
 
 
 @lru_cache(maxsize=6)
 def input_data(key, path, modified, size):
+    if key in ("UHE", "UTE"):
+        nomes = {cod: dados["NOME"].strip() for cod, dados in ler_cadastro(path).items()}
+        return json.dumps(nomes).encode()
     book = load_workbook(path, read_only=True, data_only=True)
     try:
         groups = {}
-        if key in ("UHE", "UTE"):
-            rows = book.active.values
-            header = next(rows, ())
-            code, name = header.index("COD"), header.index("NOME")
-            for line, row in enumerate(rows, 2):
-                if not any(v is not None for v in row):
-                    continue
-                ident = str(row[code])
-                if row[code] is None or ident in groups:
-                    raise ValueError(f"Linha {line}: código ausente ou repetido.")
-                groups[ident] = str(row[name] or "").strip()
-            return json.dumps(groups).encode()
-
         columns = []
         for sheet in (book.worksheets if key == "oferta" else [book.active]):
             rows = sheet.values
@@ -121,10 +113,13 @@ def read_series(source, report):
         if entity not in header or "hora" not in header or not columns:
             raise ValueError("A planilha não contém o cabeçalho esperado para este relatório.")
         group_index, time_index = header.index(entity), header.index("hora")
+        indice_fpha = header.index("fpha_envoltoria_mw") if report == "fpha" else None
         indices = [header.index(key) for key in columns]
         groups = {}
         for line, row in enumerate(rows, 2):
             if all(v is None for v in row):
+                continue
+            if indice_fpha is not None and row[indice_fpha] is None:
                 continue
             when = row[time_index]
             if not isinstance(when, datetime) or row[group_index] is None:
@@ -202,28 +197,24 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, "application/json", arquivo.read_bytes())
         elif route in ("/api/volumes-uhe", "/api/cadastro-uhe"):
             try:
-                book = load_workbook(ROOT / "Dados de Entrada" / INPUTS["UHE"], read_only=True, data_only=True)
-                try:
-                    rows = book.active.values
-                    header = next(rows, ())
-                    if route == "/api/cadastro-uhe":
-                        data = [header, *rows]
-                    else:
-                        indices = [header.index(k) for k in ("COD", "VOLMIN", "VOLMAX")]
-                        data = [[row[i] for i in indices] for row in rows if row[indices[0]] is not None]
-                finally:
-                    book.close()
+                cadastro = ler_cadastro(ROOT / INPUTS["UHE"])
+                if route == "/api/cadastro-uhe":
+                    campos = list(dict.fromkeys(k for dados in cadastro.values() for k in dados))
+                    data = [["COD", *campos]]
+                    data.extend([cod, *(dados.get(k) for k in campos)] for cod, dados in cadastro.items())
+                else:
+                    data = [[cod, dados["VOLMIN"], dados["VOLMAX"]] for cod, dados in cadastro.items()]
                 self.reply(200, "application/json", json.dumps(data, allow_nan=False).encode())
-            except (OSError, ValueError, BadZipFile, InvalidFileException) as exc:
+            except (OSError, ValueError, KeyError, YAMLError) as exc:
                 self.reply(422, "text/plain", f"Falha ao ler o cadastro das UHEs. {exc}".encode())
         elif route.startswith("/api/entrada/") and route.removeprefix("/api/entrada/") in INPUTS:
             key = route.removeprefix("/api/entrada/")
-            path = ROOT / "Dados de Entrada" / INPUTS[key]
+            path = ROOT / INPUTS[key]
             try:
                 stat = path.stat()
                 data = input_data(key, path, stat.st_mtime_ns, stat.st_size)
                 self.reply(200, "application/json", data)
-            except (OSError, ValueError, KeyError, BadZipFile, InvalidFileException) as exc:
+            except (OSError, ValueError, KeyError, YAMLError, BadZipFile, InvalidFileException) as exc:
                 self.reply(422, "text/plain", f"{path.name}: {exc}".encode())
         elif route == "/api/estudo":
             available = [k for k, (name, _, _) in REPORTS.items() if (self.server.outputs / name).is_file()]

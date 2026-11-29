@@ -12,11 +12,11 @@ from .jusante import cota_canal, nivel_reservatorio_jusante, volume_medio
 
 def preparar_laterais(m, sist):
 
-    influencias = sist["dados_fpha"]["influencias"]
-    m.fator_q_fpha = {u: influencias.get(u, {}).get("turbinamento", 1) for u in m.uhe}
+    influencias = (sist["dados_fpha"].get("influencias") or {})
+    m.fator_q_fpha = {u: influencias.get(u, {}).get("turbinamento", 1) for u in m.uhe_fpha}
     m.limite_lateral = {}
 
-    for u in m.uhe:
+    for u in m.uhe_fpha:
         d = influencias.get(u, {})
         for origem in set(d.get("incrementais", {})) | set(d.get("defluencias", {})):
             if origem not in m.uhe:
@@ -29,10 +29,10 @@ def preparar_laterais(m, sist):
         vizinhas = sum(f * m.qd[j, t] for j, f in d.get("defluencias", {}).items())
         return ks * m.s[u, t] + postos + vizinhas
 
-    m.qlat_fpha = pyo.Expression(m.uhe, m.T, rule=lateral)
+    m.qlat_fpha = pyo.Expression(m.uhe_fpha, m.T, rule=lateral)
 
     # Limite para proteger a operação a turbinamento zero na extensão das secantes.
-    for u in m.uhe:
+    for u in m.uhe_fpha:
         d = influencias.get(u, {})
         ks = d.get("vertimento", int(sist["uhe"][u]["VERT_CFUGA"]))
         limite = ks * m.s[u, m.T.first()].ub
@@ -41,8 +41,7 @@ def preparar_laterais(m, sist):
                                    for i in m.len_vec if m.maq[j, i])
             limite += fator * (limite_turbinado + m.s[j, m.T.first()].ub)
         for j, fator in d.get("incrementais", {}).items():
-            maximos = sist.get("max_incremental_fpha", {})
-            limite += fator * (maximos[j] if j in maximos else max(m.afl[j, t] for t in m.T))
+            limite += fator * max(m.afl[j, t] for t in m.T)
         m.limite_lateral[u] = limite
 
 
@@ -207,24 +206,18 @@ def obter_cortes(dados, caminho, reutilizar):
     return usinas
 
 def criar_fpha(m, sist):
-    grupos = [(u, i) for u in m.uhe for i in m.len_vec if m.maq[u, i] > 0]
-    m.dados_fph = {str(u): dados_usina(m, sist, u) for u in sorted({u for u, _ in grupos})}
+    m.dados_fph = {str(u): dados_usina(m, sist, u) for u in m.uhe_fpha}
     cortes = obter_cortes(m.dados_fph, sist["arquivo_fpha"], sist["config"].get("REUTILIZAR_CORTES_FPHA", True))
     m.cortes_fpha = cortes
-    m.grupos_fpha = pyo.Set(dimen=2, initialize=grupos)
-    m.geracao_fpha = pyo.Var(m.grupos_fpha, m.T, domain=pyo.NonNegativeReals)
     m.potencia_fpha = pyo.Constraint(m.grupos_fpha, m.T, rule=lambda m, u, i, t:
         m.geracao_fpha[u, i, t] <= m.maq[u, i] * m.potef[u, i])
-    m.gh_maq = pyo.Expression(m.uhe, m.len_vec, m.T, rule=lambda m, u, i, t:
-                              m.geracao_fpha[u, i, t] if (u, i) in m.grupos_fpha else 0)
-    m.gh = pyo.Expression(m.uhe, m.T, rule=lambda m, u, t: sum(m.gh_maq[u, i, t] for i in m.len_vec))
     m.limite_grupo_fpha = pyo.Constraint(m.grupos_fpha, m.T, rule=lambda m, u, i, t:
         m.geracao_fpha[u, i, t] <= cortes[str(u)]["produtividade_max"] * m.maq[u, i] * m.q_maq[u, i, t])
 
     def volume(m, u, t):
         anterior = m.v_util[u] + m.volmin[u] if t == m.T.first() else m.v[u, m.T.prev(t)]
         return (anterior + m.v[u, t]) / 2
-    m.volume_medio_fpha = pyo.Expression(m.uhe, m.T, rule=volume)
+    m.volume_medio_fpha = pyo.Expression(m.uhe_fpha, m.T, rule=volume)
 
     def corte(m, u, k, t):
         c, cv, cq, cl = cortes[str(u)]["planos"][k]
@@ -235,16 +228,13 @@ def criar_fpha(m, sist):
     m.limites_fpha = pyo.Constraint(m.faces_fpha, m.T, rule=corte)
 
 def diagnostico_fpha(m, u, t):
-    d = m.dados_fph.get(str(u))
-    exata = 0
-    teto = 0
+    d = m.dados_fph[str(u)]
     lat = pyo.value(m.qlat_fpha[u, t])
-    if d:
-        q = pyo.value(m.u[u, t])
-        nivel = nivel_reservatorio_jusante(m, u, t) if d["curva"] else None
-        vol = volume_medio(m, u, t)
-        exata = q * produtividade(d, vol, q, lat, nivel)
-        teto = min(c + cv * vol + cq * q + cl * lat for c, cv, cq, cl in m.cortes_fpha[str(u)]["planos"])
+    q = pyo.value(m.u[u, t])
+    nivel = nivel_reservatorio_jusante(m, u, t) if d["curva"] else None
+    vol = volume_medio(m, u, t)
+    exata = q * produtividade(d, vol, q, lat, nivel)
+    teto = min(c + cv * vol + cq * q + cl * lat for c, cv, cq, cl in m.cortes_fpha[str(u)]["planos"])
     return {"qlateral_fpha_m3s": lat, "fph_exata_mw": exata, "fpha_envoltoria_mw": teto,
             "desvio_envoltoria_mw": teto - exata,
             "desvio_geracao_fpha_mw": pyo.value(m.gh[u, t]) - exata}

@@ -35,13 +35,13 @@ def criar_engolimento(m, cadastro):
         return limite_maquina(m, u, i, altura_eng(m, u, m.volmin[u] + m.v_util[u]))
 
     m.qmax_maq = pyo.Param(m.grupos_eng, m.T, mutable=True, initialize=inicial)
-    if hasattr(m, "qlat_fpha") and hasattr(m, "curvas_jus"):
+    if getattr(m, "grupos_fpha", ()) and hasattr(m, "curvas_jus"):
         m.qref_eng = {}
         def limite_inicial(m, u, i, t):
             return m.qmax_maq[u, i, t].value
-        m.limite_eng_local = pyo.Expression(m.grupos_eng, m.T, rule=limite_inicial)
-        m.limite_ger_local = pyo.Expression(m.grupos_eng, m.T, rule=limite_inicial)
-        m.limite_ger_eng = pyo.Constraint(m.grupos_eng, m.T, rule=lambda m, u, i, t:
+        m.limite_eng_local = pyo.Expression(m.grupos_fpha, m.T, rule=limite_inicial)
+        m.limite_ger_local = pyo.Expression(m.grupos_fpha, m.T, rule=limite_inicial)
+        m.limite_ger_eng = pyo.Constraint(m.grupos_fpha, m.T, rule=lambda m, u, i, t:
             m.q_maq[u, i, t] <= m.limite_ger_local[u, i, t])
 
 
@@ -60,7 +60,7 @@ def limite_maquina(m, u, i, altura):
 
 
 def limite_aplicado(m, chave):
-    if hasattr(m, "limite_eng_local"):
+    if hasattr(m, "limite_eng_local") and chave in m.limite_eng_local:
         return min(pyo.value(m.limite_eng_local[chave]), pyo.value(m.limite_ger_local[chave]))
     return m.qmax_maq[chave].value
 
@@ -92,7 +92,7 @@ def recalcular_limites(m):
 def atualizar_limites_locais(m, novos):
     """Linearização sucessiva em Qjus para os PLs com FPHA (m³/s por m³/s)."""
     pendentes = {(u, t) for u, i, t in novos}
-    for u in m.hef_eng:
+    for u in m.uhe_fpha:
         anterior = m.volmin[u] + m.v_util[u]
         for t in m.T:
             final = m.v[u, t].value

@@ -70,7 +70,7 @@ async function showCase(key,token){
       const matches=rows.filter(row=>normalize(row.join(" ")).includes(normalize(search.value.trim())));
       result.replaceChildren(node("p",number(matches.length)+" usinas"),table(["Tipo","Código","Nome cadastrado"],matches));
     };
-    box.append(node("p","Fonte dos nomes usados no painel: cadastro_uhe.xlsx e cadastro_ute.xlsx da pasta Dados de Entrada do projeto."),search,result);
+    box.append(node("p","Fonte dos nomes usados no painel: cadastro_uhe.yaml e cadastro_ute.yaml da pasta sistema do projeto."),search,result);
     $("detail").append(box);search.oninput=render;render();$("status").textContent=Object.values(catalogErrors).join(" ");return;
   }
   if(!selected.B)caseSide="A";
@@ -246,16 +246,36 @@ function filesView(host,s,info){
   box.append(table(["Arquivo","Tamanho","Modificação","Origem temporal","Ações"],rows));host.append(box,preview);
 }
 
+const hiddenMixFields = new Set();
+
 function renderMix(entity,start,end){
   const host=$("mix");
   host.replaceChildren(node("h2","Balanço energético"),node("small","Potência por fonte e demanda horária · MW"));
-  const legend=node("div",null,"mixLegend");
+  const legend=node("fieldset",null,"mixLegend mixFilters");
+  legend.append(node("legend","Componentes do gráfico"));
   const sources=[["Principal",dataA],...(selected.B?[["Referência",dataB]]:[])];
-  const fields=mixFields.filter(([key])=>sources.some(([,d])=>d?.columns.includes(key)));
-  for(const [,name,color] of [...fields,["demanda","Demanda","#06234d"]]){
-    const item=node("span"),marker=node("i");marker.style.background=color;item.append(marker,name);legend.append(item);
+  const components=[...mixFields,["demanda","Demanda","#06234d"]].filter(([key])=>sources.some(([,d])=>d?.columns.includes(key)));
+  const plots=node("div");
+  function redraw(){
+    plots.replaceChildren();
+    const visible=components.filter(([key])=>!hiddenMixFields.has(key));
+    if(!visible.length){plots.append(node("p","Selecione um componente para exibir o gráfico."));return;}
+    drawMix(plots,sources,entity,start,end,visible.filter(([key])=>key!=="demanda"),!hiddenMixFields.has("demanda"));
   }
-  host.append(legend);
+  for(const [key,name,color] of components){
+    const item=node("label"),check=node("input"),marker=node("i");
+    check.type="checkbox";check.checked=!hiddenMixFields.has(key);
+    check.onchange=()=>{
+      if(check.checked)hiddenMixFields.delete(key);else hiddenMixFields.add(key);
+      redraw();
+    };
+    marker.style.background=color;item.append(check,marker,name);legend.append(item);
+  }
+  host.append(legend,plots);
+  redraw();
+}
+
+function drawMix(host,sources,entity,start,end,fields,showDemand){
   const charts=sources.map(([name,d])=>{
     const rows=Object.entries(d?.groups[entity]||{}).filter(([t])=>(!start||t.slice(0,10)>=start)&&(!end||t.slice(0,10)<=end)).sort(([a],[b])=>a.localeCompare(b));
     return {name,points:rows.map(([t,row])=>{
@@ -268,7 +288,7 @@ function renderMix(entity,start,end){
         const base=v>=0?pos:neg;if(v>=0)pos+=v;else neg+=v;
         return [base,base+v];
       });
-      return {t,time:Date.parse(t+"Z"),layers,pos,neg,demand:get("demanda")};
+      return {t,time:Date.parse(t+"Z"),layers,pos,neg,demand:showDemand?get("demanda"):null};
     })};
   });
   let lo=0,hi=1,first=Infinity,last=-Infinity;

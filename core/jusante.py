@@ -78,7 +78,7 @@ def diagnostico_canal(m, u, t):
             "correcao_afogamento_m": efetiva - livre if habilitado and nivel is not None else None}
 
 def vazao_canal(m, u, t):
-    if hasattr(m, "qlat_fpha"):
+    if u in getattr(m, "uhe_fpha", ()):
         return pyo.value(m.fator_q_fpha[u] * m.u[u, t] + m.qlat_fpha[u, t])
     return pyo.value(m.u[u, t]) + (m.s[u, t].value if m.vert_cfuga[u] else 0)
 
@@ -98,8 +98,8 @@ def preparar_jusante(m, sist):
         nominal = sum(m.maq[u, i] * m.qef[u, i] for i in m.len_vec)
         q = m.qd_ant[u, hora] if (u, hora) in m.qd_ant.index_set() else 0
         m.vazao_ref_jus[u] = q if m.vert_cfuga[u] else min(q, nominal)
-        if hasattr(m, "qlat_fpha"):
-            influencia = sist["dados_fpha"]["influencias"].get(u, {})
+        if u in getattr(m, "uhe_fpha", ()):
+            influencia = (sist["dados_fpha"].get("influencias") or {}).get(u, {})
             turb = min(q, nominal)
             ks = influencia.get("vertimento", int(m.vert_cfuga[u]))
             ref = m.fator_q_fpha[u] * turb + ks * (q - turb)

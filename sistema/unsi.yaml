@@ -1,10 +1,10 @@
 1:
   NOME: PCH
-  HABILITA_CORTE: true
+  HABILITA_CORTE: false
 
 2:
   NOME: BIO
-  HABILITA_CORTE: true
+  HABILITA_CORTE: false
 
 3:
   NOME: EOL
@@ -16,4 +16,4 @@
 
 5:
   NOME: MMGD
-  HABILITA_CORTE: true
+  HABILITA_CORTE: false
