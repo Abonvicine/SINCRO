@@ -201,8 +201,9 @@ def criar_fpha(m, sist):
     cortes = obter_cortes(m.dados_fph, sist["arquivo_fpha"], sist["config"].get("REUTILIZAR_CORTES_FPHA", True))
     m.cortes_fpha = cortes
     m.grupos_fpha = pyo.Set(dimen=2, initialize=grupos)
-    m.geracao_fpha = pyo.Var(m.grupos_fpha, m.T, domain=pyo.NonNegativeReals,
-                            bounds=lambda m, u, i, t: (0, m.maq[u, i] * m.potef[u, i]))
+    m.geracao_fpha = pyo.Var(m.grupos_fpha, m.T, domain=pyo.NonNegativeReals)
+    m.potencia_fpha = pyo.Constraint(m.grupos_fpha, m.T, rule=lambda m, u, i, t:
+        m.geracao_fpha[u, i, t] <= m.maq[u, i] * m.potef[u, i])
     m.gh_maq = pyo.Expression(m.uhe, m.len_vec, m.T, rule=lambda m, u, i, t:
                               m.geracao_fpha[u, i, t] if (u, i) in m.grupos_fpha else 0)
     m.gh = pyo.Expression(m.uhe, m.T, rule=lambda m, u, t: sum(m.gh_maq[u, i, t] for i in m.len_vec))

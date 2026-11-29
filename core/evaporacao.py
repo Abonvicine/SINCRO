@@ -8,7 +8,7 @@ from numpy.polynomial.polynomial import polyder, polyval
 import pyomo.environ as pyo
 
 def criar_evaporacao(m, sist):
-    """Constrói a tangente de área no armazenamento inicial, para uso no balanço linear."""
+    """Aproxima a área por uma única reta em torno do armazenamento inicial."""
     area_ref = {}
     derivada_area = {}
     limites = {}
@@ -29,6 +29,14 @@ def criar_evaporacao(m, sist):
         inclinacao = polyval(cota, polyder(pac)) * polyval(inicial, polyder(pcv))
         if not isfinite(area) or not isfinite(inclinacao):
             raise ValueError(f"UHE {uhe}: geometria de evaporação inválida no volume inicial")
+        # Calibração antes do despacho: preserva a área de referência e limita
+        # a inclinação somente se a extrapolação produzir área negativa.
+        area = max(0.0, area)
+        vmin, vmax = m.volmin[uhe], m.volmax[uhe]
+        if inicial > vmin:
+            inclinacao = min(inclinacao, area / (inicial - vmin))
+        if inicial < vmax:
+            inclinacao = max(inclinacao, -area / (vmax - inicial))
         area_ref[uhe] = float(area)
         derivada_area[uhe] = float(inclinacao)
         extremos = [area + inclinacao * (v - inicial) for v in (m.volmin[uhe], m.volmax[uhe], inicial)]
@@ -46,12 +54,10 @@ def criar_evaporacao(m, sist):
                 raise ValueError(f"UHE {uhe}: coeficiente EVAPM{mes} inválido")
             fatores[uhe, ano, mes] = coef / (3.6 * horas_mes)
 
-    # Limite inferior válido também para coeficientes mensais negativos.
     m.qevap_min_mes = {
         chave: min(fator * max(0.0, area) for area in limites[chave[0]])
         for chave, fator in fatores.items()
     }
-
     m.sinal_evap_mes = {k: (1 if f > 0 else -1) for k, f in fatores.items()
                         if f != 0 and limites[k[0]][1] > 0}
 
@@ -61,30 +67,18 @@ def criar_evaporacao(m, sist):
         media = (anterior + m.v[uhe, t]) / 2
         return m.area_evap_ref[uhe] + m.darea_evap_dv[uhe] * (media - inicial)
 
-    # Se a tangente cruza zero, impor exatamente A = max(0, tangente) no despacho.
-    cruzamentos = [(u, t) for u in ativas if limites[u][0] < 0 < limites[u][1]
-                   for t in m.T if fatores[u, t.year, t.month] != 0]
-    m.area_evap_tangente = pyo.Expression(cruzamentos, rule=area_linear)
-    m.area_evap_positiva = pyo.Var(cruzamentos, domain=pyo.Binary)
-    m.area_evap_recortada = pyo.Var(cruzamentos, domain=pyo.NonNegativeReals)
-    m.limites_area_evap = pyo.ConstraintList()
-    for u, t in cruzamentos:
-        reta = m.area_evap_tangente[u, t]
-        minimo, maximo = limites[u]
-        area_efetiva = m.area_evap_recortada[u, t]
-        positivo = m.area_evap_positiva[u, t]
-        m.limites_area_evap.add(area_efetiva >= reta)
-        m.limites_area_evap.add(area_efetiva <= maximo * positivo)
-        m.limites_area_evap.add(area_efetiva <= reta - minimo * (1 - positivo))
-
     def vazao_evaporada(m, uhe, t):
-        if uhe not in limites:
-            return 0.0
-        fator = fatores[uhe, t.year, t.month]
-        if limites[uhe][1] <= 0 or fator == 0:
-            return 0.0
-        if limites[uhe][0] >= 0:
-            return fator * area_linear(m, uhe, t)
-        return fator * m.area_evap_recortada[uhe, t]
+        fator = fatores.get((uhe, t.year, t.month), 0.0)
+        return fator * area_linear(m, uhe, t) if fator else 0.0
 
-    m.qevap = pyo.Expression(m.uhe, m.T, rule=vazao_evaporada)
+    periodos = [(u, t) for u in ativas for t in m.T if (u, t.year, t.month) in m.sinal_evap_mes]
+
+    def limites_vazao(m, u, t):
+        return (0, None) if m.sinal_evap_mes[u, t.year, t.month] > 0 else (None, 0)
+
+    m.evaporacao_efetiva = pyo.Var(periodos, bounds=limites_vazao)
+    m.qevap_calculada = pyo.Expression(m.uhe, m.T, rule=vazao_evaporada)
+    m.equacao_evaporacao = pyo.Constraint(periodos, rule=lambda m, u, t:
+        m.evaporacao_efetiva[u, t] == m.qevap_calculada[u, t])
+    m.qevap = pyo.Expression(m.uhe, m.T, rule=lambda m, u, t:
+        m.evaporacao_efetiva[u, t] if (u, t) in m.evaporacao_efetiva else m.qevap_calculada[u, t])

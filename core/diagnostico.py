@@ -1,6 +1,88 @@
+"""Folgas contínuas e transferência dos desvios para os limites do próximo PL."""
 import pyomo.environ as pyo
 
-"""Relaxação de último recurso. Quantifica água e energia artificiais por hora."""
+
+# Multiplicadores convertem a unidade da linha para a unidade penalizada.
+FISICAS = {
+    "hydro_bal": 1 / 0.0036, "vol_limits": 1 / 0.0036, "hydro_target": 1 / 0.0036,
+    "power_bal": 1, "equacao_evaporacao": 1, "potencia_fpha": 1,
+    "limite_grupo_fpha": 1, "limites_fpha": 1,
+    "q_limits": 1, "limite_ger_eng": 1,
+}
+
+
+def abrir_folgas(m, sistema):
+    penalidades = sistema["penalidades"]
+    padrao = penalidades.get("FOLGA_OPERATIVA", penalidades["DEFICIT"])
+    custos = {}
+    for prefixo, cadastro in (("RH", "hidr_res"), ("RE", "elec_res")):
+        for codigo, dados in sistema.get(cadastro, {}).items():
+            nome = f"{prefixo}_{codigo}"
+            if m.component(nome) is not None:
+                individual = dados.get("CUSTO_FOLGA")
+                custos[nome] = padrao if individual is None else individual
+    referencia = max(1, penalidades["DEFICIT"], padrao, *custos.values())
+    fisica = referencia * penalidades["FATOR_FOLGA_FISICA"]
+    m.folgas = pyo.VarList(domain=pyo.NonNegativeReals)
+    m.linhas_com_folga = []
+    parcelas = {True: [], False: []}
+    for componente in m.component_objects(pyo.Constraint, active=True):
+        nome = componente.local_name
+        eh_fisica = nome in FISICAS
+        custo = fisica * FISICAS[nome] if eh_fisica else custos.get(nome, padrao)
+        for r in componente.values():
+            if not r.active:
+                continue
+            inferior, corpo, superior = r.to_bounded_expression()
+            # Guardar as expressões dos limites preserva os parâmetros mutáveis de engolimento.
+            igualdade = r.equality
+            positiva = m.folgas.add() if inferior is not None else 0
+            negativa = m.folgas.add() if superior is not None else 0
+            peso = custo
+            if nome == "future_cost":
+                # A FCF está em mil R$ e cada linha foi dividida por uma escala própria.
+                peso = 1000 * penalidades["FATOR_FOLGA_FISICA"] * m.escalas_fcf[r.index()]
+            parcelas[eh_fisica].append(peso * (positiva + negativa))
+            m.linhas_com_folga.append((r, inferior, corpo, superior, igualdade, peso))
+            ajustado = corpo + positiva - negativa
+            r.set_value((inferior, ajustado, superior))
+    m.pen_slack.set_value(pyo.quicksum(parcelas[False]))
+    m.pen_fisica.set_value(pyo.quicksum(parcelas[True]))
+
+
+def aplicar_relaxacoes(m, registrar_ajuste, tolerancia=1e-7):
+    """Retira todas as folgas e incorpora o desvio adicional de cada linha."""
+    if not hasattr(m, "ajustes_balancos"):
+        m.ajustes_balancos = {}
+    quantidade = 0
+    for r, inf, corpo, sup, igualdade, custo in m.linhas_com_folga:
+        # Um método de pontos interiores pode devolver folgas pequenas em ambos
+        # os sentidos, inclusive em linhas satisfeitas. Medir a violação da linha original.
+        realizado = pyo.value(corpo)
+        excesso = max(0, realizado - pyo.value(sup)) if sup is not None else 0
+        falta = max(0, pyo.value(inf) - realizado) if inf is not None else 0
+        desvio = excesso - falta
+        if abs(desvio) > tolerancia:
+            quantidade += 1
+            limite = pyo.value(sup if desvio > 0 else inf)
+            registrar_ajuste(r, desvio, custo, limite)
+            familia = r.parent_component().local_name
+            if familia in ("hydro_bal", "power_bal"):
+                chave = (familia, r.index())
+                m.ajustes_balancos[chave] = m.ajustes_balancos.get(chave, 0) + desvio
+            if igualdade:
+                inf = sup = inf + desvio
+            elif desvio > 0:
+                sup = sup + desvio
+            else:
+                inf = inf + desvio
+        r.set_value((inf, corpo, sup))
+    m.pen_slack.set_value(0)
+    m.pen_fisica.set_value(0)
+    del m.linhas_com_folga
+    m.del_component(m.folgas)
+    return quantidade
+
 
 def faltas_em_cabeceiras(m):
     """Limite inferior da água faltante, mesmo com descarga zero desde a primeira hora."""
@@ -19,41 +101,3 @@ def faltas_em_cabeceiras(m):
                 primeira = t
         if primeira is not None:
             yield u, primeira, -menor_reserva
-
-def abrir_folgas_balancos(m, penalidades):
-    """Acrescenta folgas aos balanços e à meta final, mantendo os limites de volume."""
-    m.agua_adicionada = pyo.Var(m.uhe, m.T, within=pyo.NonNegativeReals)
-    m.agua_retirada = pyo.Var(m.uhe, m.T, within=pyo.NonNegativeReals)
-    for k, r in m.hydro_bal.items():
-        # hydro_bal.body = volume final - volume anterior - variação calculada, em hm³.
-        r.set_value(r.body == 0.0036 * (m.agua_adicionada[k] - m.agua_retirada[k]))
-
-    m.energia_adicionada = pyo.Var(m.sub, m.T, within=pyo.NonNegativeReals)
-    m.energia_retirada = pyo.Var(m.sub, m.T, within=pyo.NonNegativeReals)
-    for k, r in m.power_bal.items():
-        r.set_value(r.body + m.energia_adicionada[k] - m.energia_retirada[k] == r.lower)
-
-    total = (pyo.quicksum(m.agua_adicionada.values()) + pyo.quicksum(m.agua_retirada.values())
-             + pyo.quicksum(m.energia_adicionada.values()) + pyo.quicksum(m.energia_retirada.values()))
-    sinais = getattr(m, "sinal_evap_mes", {})
-    periodos = [(u, t) for u in m.uhe for t in m.T if (u, t.year, t.month) in sinais]
-    m.folga_evaporacao = pyo.Var(periodos, within=pyo.NonNegativeReals)
-    m.qevap_calculada = pyo.Expression(periodos, rule=lambda m, u, t: m.qevap[u, t].expr)
-    m.limite_folga_evap = pyo.ConstraintList()
-    for u, t in periodos:
-        sinal = sinais[u, t.year, t.month]
-        calculada = m.qevap_calculada[u, t]
-        folga = m.folga_evaporacao[u, t]
-        m.limite_folga_evap.add(folga <= sinal * calculada)
-        # O balanço referencia esta expressão. O ajuste só aproxima a vazão de zero.
-        m.qevap[u, t].set_value(calculada - sinal * folga)
-    total += pyo.quicksum(m.folga_evaporacao.values())
-    if hasattr(m, "hydro_target"):
-        m.meta_nao_atendida = pyo.Var(m.uhe, within=pyo.NonNegativeReals)
-        for u, r in m.hydro_target.items():
-            r.set_value(r.body + m.meta_nao_atendida[u] >= r.lower)
-        total += pyo.quicksum(m.meta_nao_atendida.values()) / 0.0036
-    referencia = max(1.0, penalidades["DEFICIT"], *m.custos_individuais_folga.values())
-    m.custo_unitario_fisico = referencia * penalidades["FATOR_FOLGA_FISICA"]
-    m.pen_fisica = pyo.Expression(expr=m.custo_unitario_fisico * total)
-    m.obj.set_value(m.obj.expr + m.pen_fisica / 1000)

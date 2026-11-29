@@ -45,19 +45,14 @@ def _expressao_horaria(texto, model, componentes):
     return interpretar(ast.parse(texto.strip(), mode="eval").body)
 
 
-def _incluir_limites(model, declaracoes, limites, prefixo, componentes, add_slack):
+def _incluir_limites(model, declaracoes, limites, prefixo, componentes):
     for codigo, declaracao in declaracoes.items():
-        permite = declaracao.get("PERMITE_FOLGA", True)
         custo = declaracao.get("CUSTO_FOLGA")
-        if type(permite) is not bool:
-            raise ValueError(f"{prefixo} {codigo}: PERMITE_FOLGA deve ser true ou false")
-        if permite and custo is None:
-            raise ValueError(f"{prefixo} {codigo}: informe CUSTO_FOLGA quando PERMITE_FOLGA for true")
-        if custo is not None and (type(custo) not in (int, float) or not isfinite(custo) or custo < 0):
-            raise ValueError(f"{prefixo} {codigo}: CUSTO_FOLGA deve ser um número finito não negativo")
-        if add_slack and permite:
-            model.custos_individuais_folga[prefixo, codigo] = custo
+        if custo is not None and (type(custo) not in (int, float) or not isfinite(custo) or custo <= 0):
+            raise ValueError(f"{prefixo} {codigo}: CUSTO_FOLGA deve ser um número finito positivo")
         restricoes = pyo.ConstraintList()
+        restricoes.vigencias = {}
+        restricoes.codigo = codigo
         model.add_component(f"{prefixo}_{codigo}", restricoes)
         expressao = None
         for inicio, fim, inferior, superior in limites[codigo]:
@@ -67,30 +62,21 @@ def _incluir_limites(model, declaracoes, limites, prefixo, componentes, add_slac
                 if expressao is None:
                     expressao = _expressao_horaria(declaracao["EXPR"], model, componentes)
                 valor = expressao(t)
-                if add_slack and permite:
-                    chave = (prefixo, codigo, t, inicio, fim)
-                    model.slack_index.add(chave)
-                    valor = valor + model.slack_pos[chave] - model.slack_neg[chave]
-                restricoes.add((inferior, valor, superior))
+                if pyo.polynomial_degree(valor) not in (0, 1):
+                    raise ValueError(f"{prefixo} {codigo}: expressão não linear: {declaracao['EXPR']}")
+                linha = restricoes.add((inferior, valor, superior))
+                restricoes.vigencias[linha.index()] = (t, inicio, fim)
     return model
 
 
-def create_hydro_constraints(model, declaracoes, limites, add_slack=False):
+def create_hydro_constraints(model, declaracoes, limites):
     model.rh = pyo.ConstraintList()
-    return _incluir_limites(model, declaracoes, limites, "RH", HIDRAULICAS, add_slack)
+    return _incluir_limites(model, declaracoes, limites, "RH", HIDRAULICAS)
 
 
-def create_electrical_constraints(model, declaracoes, limites, add_slack=False):
+def create_electrical_constraints(model, declaracoes, limites):
     model.re = pyo.ConstraintList()
-    return _incluir_limites(model, declaracoes, limites, "RE", ELETRICAS, add_slack)
-
-
-def create_slacks(model):
-    model.custos_individuais_folga = {}
-    model.slack_index = pyo.Set(dimen=5)
-    model.slack_pos = pyo.Var(model.slack_index, within=pyo.NonNegativeReals)
-    model.slack_neg = pyo.Var(model.slack_index, within=pyo.NonNegativeReals)
-    return model
+    return _incluir_limites(model, declaracoes, limites, "RE", ELETRICAS)
 
 
 def add_constraint(model, name, rule):

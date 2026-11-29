@@ -39,15 +39,15 @@ def campo(nome, valor):
 
 
 def cabecalho(config, saidas):
-    print(destaque("SINCRO  |  Simulador Individualizado e Cronológico da Operação",
+    print(destaque("≡SINCRO≡ -  Simulador Individualizado e Cronológico da Operação",
                    "1;96", sys.stdout))
     campo("Versão", "0.30.0")
     campo("Estudo", config["NOME_ESTUDO"])
     campo("Modo", "Validação" if config.get("MODO_VALIDACAO") else "Despacho completo")
-    if config.get("MODO_APENAS_FOLGAS"):
-        campo("Estratégia", "Apenas folgas; encerrar no primeiro ótimo")
+    campo("Tentativas de convergência", config.get("MAX_CICLOS_RELAXACAO", 3))
     campo("Período configurado", f"{config['PER_INI']} a {config['PER_FIM']}")
-    campo("Solver", f"{config['SOLVER']}  |  PL: {config.get('METODO_LP', 'choose')}  |  Threads: {config['NUMERO_THREADS']}")
+    campo("Solver", f"{config['SOLVER']}  |  PL: {config.get('METODO_LP', 'hipo')}  |  Threads: {config['NUMERO_THREADS']}")
+    campo("Gap de convergência", config.get("GAP_CONVERGENCIA", "Padrão do solver"))
     campo("Saídas", saidas.resolve())
     for ativo, titulo in ((True, "Habilitado"), (False, "Desabilitado")):
         itens = [k.removeprefix("HABILITA_") for k, v in config.items()

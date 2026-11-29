@@ -2,3 +2,5 @@
 DEFICIT: 9000                 # R$/MWh de demanda não atendida
 VERTIMENTO: 0.000072          # R$ por (m³/s) vertido durante uma hora
 FATOR_FOLGA_FISICA: 100       # Multiplica o maior custo entre déficit e folgas operativas
+
+FOLGA_OPERATIVA: 9000         # R$ por unidade de desvio sem penalidade individual

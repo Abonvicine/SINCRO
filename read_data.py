@@ -113,12 +113,18 @@ def vazoes(path, format = "Excel"):
         return None  
 
 def report(m,config, outpath = "./Saidas"):
-    
+    ajustes = dict(getattr(m, "ajustes_balancos", {}))
+    for linha, inferior, corpo, _, _, _ in getattr(m, "linhas_com_folga", ()):
+        familia = linha.parent_component().local_name
+        if familia in ("hydro_bal", "power_bal"):
+            chave = (familia, linha.index())
+            ajustes[chave] = ajustes.get(chave, 0) + pyo.value(corpo) - pyo.value(inferior)
     # Relatorio de hidros
     hidro_rows = []
 
     for i in m.uhe:
         for t in m.T:
+            agua = ajustes.get(("hydro_bal", (i, t)), 0) / 0.0036
             hidro_rows.append({
                 "uhe": i,
                 "hora": t,
@@ -137,11 +143,11 @@ def report(m,config, outpath = "./Saidas"):
                 "qbomb": pyo.value(m.b[i,t]),
                 "ghidro": pyo.value(m.gh[i,t]),
                 **(diagnostico_fpha(m, i, t) if hasattr(m, "cortes_fpha") else {}),
-                **({"folga_agua_adicionada": pyo.value(m.agua_adicionada[i, t]),
-                    "folga_agua_retirada": pyo.value(m.agua_retirada[i, t]),
-                    "qevap_calculada": pyo.value(m.qevap_calculada[i, t]) if (i,t) in m.qevap_calculada else 0.0,
-                    "folga_evaporacao": pyo.value(m.folga_evaporacao[i, t]) if (i,t) in m.folga_evaporacao else 0.0}
-                   if hasattr(m, "agua_adicionada") else {}),
+                "folga_agua_adicionada": max(agua, 0),
+                "folga_agua_retirada": max(-agua, 0),
+                **({"qevap_calculada": pyo.value(m.qevap_calculada[i, t]),
+                    "folga_evaporacao": abs(pyo.value(m.qevap[i, t] - m.qevap_calculada[i, t]))}
+                   if hasattr(m, "qevap_calculada") else {}),
             })
     
     df_hidro = pd.DataFrame(hidro_rows)
@@ -230,6 +236,7 @@ def report(m,config, outpath = "./Saidas"):
     for s in m.real:
         for t in m.T:
 
+            energia = ajustes.get(("power_bal", (s, t)), 0)
             gh = pyo.value(m.gh_sub[s,t])
             gt = pyo.value(m.gt_sub[s,t])
             interc = pyo.value(m.itc_net[s,t])
@@ -253,9 +260,8 @@ def report(m,config, outpath = "./Saidas"):
                 "demanda": demanda,
                 "curtail": curtail,
                 "demanda_liq": demanda_liq,
-                **({"folga_energia_adicionada": pyo.value(m.energia_adicionada[s, t]),
-                    "folga_energia_retirada": pyo.value(m.energia_retirada[s, t])}
-                   if hasattr(m, "energia_adicionada") else {}),
+                "folga_energia_adicionada": max(-energia, 0),
+                "folga_energia_retirada": max(energia, 0),
             })
 
     df = pd.DataFrame(rows)
@@ -320,12 +326,16 @@ def ler_usos_consultivos(caminho, usinas):
 def ler_penalidades(caminho):
     with caminho.open(encoding="utf-8") as arquivo:
         valores = yaml.safe_load(arquivo)
-    for chave in ("DEFICIT", "VERTIMENTO", "FATOR_FOLGA_FISICA"):
+    if isinstance(valores, dict):
+        valores.setdefault("FOLGA_OPERATIVA", valores.get("DEFICIT"))
+    for chave in ("FOLGA_OPERATIVA", "DEFICIT", "VERTIMENTO", "FATOR_FOLGA_FISICA"):
         if not isinstance(valores, dict) or chave not in valores:
             raise ValueError(f"{caminho.name}: chave obrigatória ausente: {chave}")
         valor = valores[chave]
         if type(valor) not in (int, float) or not isfinite(valor) or valor < 0:
             raise ValueError(f"{caminho.name}: {chave} deve ser um número finito maior ou igual a zero")
+    if valores["FOLGA_OPERATIVA"] <= 0:
+        raise ValueError(f"{caminho.name}: FOLGA_OPERATIVA deve ser positiva")
     if valores["FATOR_FOLGA_FISICA"] <= 1:
         raise ValueError(f"{caminho.name}: FATOR_FOLGA_FISICA deve ser maior que 1")
     return valores

@@ -4,8 +4,6 @@ import pyomo.environ as pyo
 """Canal de fuga por trechos e famílias"""
 
 def selecionar(x, limite, abaixo, acima):
-    if pyo.is_potentially_variable(x) or pyo.is_potentially_variable(limite):
-        return pyo.Expr_if(IF=x <= limite, THEN=abaixo, ELSE=acima)
     return abaixo if x <= limite else acima
 
 def cota_familia(trechos, vazao):

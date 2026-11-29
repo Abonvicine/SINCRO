@@ -5,9 +5,9 @@ from datetime import datetime
 import json
 import logging
 
-from pyomo.environ import value
+from pyomo.common.log import LogStream
 
-TOLERANCIA = 1e-4
+from core.diagnostico import FISICAS
 
 
 def registrar(arquivo, evento, **campos):
@@ -26,8 +26,8 @@ def abrir_logs(saidas, config):
         inicio = datetime.now().astimezone().isoformat(timespec="seconds")
         modo = "validacao" if config.get("MODO_VALIDACAO") else "completo"
         print(f"Estudo: {config['NOME_ESTUDO']} | Modo: {modo} | Início: {inicio}", file=highs)
-        registrar(inviabilidades, "inicio", versao=1, estudo=config["NOME_ESTUDO"],
-                  modo=modo, inicio=inicio, tolerancia=TOLERANCIA)
+        registrar(inviabilidades, "inicio", versao=2, estudo=config["NOME_ESTUDO"],
+                  modo=modo, inicio=inicio)
         try:
             yield highs, inviabilidades
         except Exception as erro:
@@ -37,63 +37,28 @@ def abrir_logs(saidas, config):
 
 
 def configurar_log_solver(solver, arquivo):
-    # O adaptador Appsi encaminha a saída nativa do HiGHS ao logger do Pyomo.
-    if hasattr(getattr(solver, "config", None), "solver_output_logger"):
-        logger = logging.Logger("despacho.highs", level=logging.INFO)
-        logger.addHandler(logging.StreamHandler(arquivo))
-        solver.config.solver_output_logger = logger
+    logger = logging.Logger("despacho.highs", level=logging.INFO)
+    logger.addHandler(logging.StreamHandler(arquivo))
+    config = getattr(solver, "config", None)
+    if hasattr(config, "solver_output_logger"):
+        config.solver_output_logger = logger
+    elif hasattr(config, "tee"):
+        config.tee = LogStream(logging.INFO, logger)
     else:
         solver.options["log_file"] = arquivo.name
 
 
-def registrar_violacoes(arquivo, model, sistema):
-    """Recupera o valor da expressão antes das folgas e compara com os limites da vigência."""
-    total = 0
-    for familia, prefixo, cadastro in (
-        ("hidraulica", "RH", "hidr_res"), ("eletrica", "RE", "elec_res")
-    ):
-        for codigo, vigencias in sistema.get(f"{cadastro}_limites", {}).items():
-            componente = model.component(f"{prefixo}_{codigo}")
-            if componente is None:
-                continue
-            # A ConstraintList segue a ordem das vigências e, em cada uma, das horas.
-            restricoes = iter(componente.values())
-            for inicio, fim, inferior, superior in vigencias:
-                for hora in model.T:
-                    if not inicio <= hora <= fim:
-                        continue
-                    restricao = next(restricoes)
-                    chave = (prefixo, codigo, hora, inicio, fim)
-                    if chave not in model.slack_index:
-                        continue
-                    folga = value(model.slack_pos[chave]) - value(model.slack_neg[chave])
-                    if abs(folga) <= TOLERANCIA:
-                        continue
-                    realizado = value(restricao.body) - folga
-                    if inferior is not None and inferior - realizado > TOLERANCIA:
-                        lado, limite, desvio = "LINF", inferior, inferior - realizado
-                    elif superior is not None and realizado - superior > TOLERANCIA:
-                        lado, limite, desvio = "LSUP", superior, realizado - superior
-                    else:
-                        continue
-                    registrar(arquivo, "violacao", familia=familia, COD=codigo,
-                              hora=hora.isoformat(), DATA_I=inicio.isoformat(),
-                              DATA_F=fim.isoformat(), lado=lado, limite=limite,
-                              valor_modelado=round(realizado, 9), magnitude=round(desvio, 9))
-                    total += 1
-    for componente, familia, sentido, unidade in (
-        ("agua_adicionada", "balanco_hidrico", "adicao", "m3/s"),
-        ("agua_retirada", "balanco_hidrico", "retirada", "m3/s"),
-        ("folga_evaporacao", "evaporacao", "reducao_da_magnitude", "m3/s"),
-        ("energia_adicionada", "balanco_eletrico", "adicao", "MW"),
-        ("energia_retirada", "balanco_eletrico", "retirada", "MW"),
-        ("meta_nao_atendida", "meta_volume", "abaixo", "hm3"),
-    ):
-        for chave, var in getattr(model, componente, {}).items():
-            magnitude = value(var)
-            if magnitude > TOLERANCIA:
-                entidade, hora = chave if isinstance(chave, tuple) else (chave, model.T.last())
-                registrar(arquivo, "violacao", familia=familia, COD=entidade,
-                          hora=hora.isoformat(), sentido=sentido, unidade=unidade, magnitude=round(magnitude, 9))
-                total += 1
-    return total
+def registrar_ajuste(inviabilidades, ciclo, r, desvio, custo, limite):
+    componente = r.parent_component()
+    campos = {}
+    if hasattr(componente, "vigencias"):
+        hora, inicio, fim = componente.vigencias[r.index()]
+        campos = dict(COD=componente.codigo, hora=hora.isoformat(),
+                      DATA_I=inicio.isoformat(), DATA_F=fim.isoformat())
+    elif isinstance(r.index(), tuple) and isinstance(r.index()[-1], datetime):
+        campos = dict(COD=r.index()[0], hora=r.index()[-1].isoformat())
+    registrar(inviabilidades, "violacao", ciclo=ciclo, restricao=r.name,
+              familia="fisica" if componente.local_name in FISICAS else "operativa",
+              lado="LSUP" if desvio > 0 else "LINF", ajuste=desvio,
+              limite_anterior=limite, limite_ajustado=limite + desvio,
+              magnitude=abs(desvio), custo_rs=abs(desvio) * custo, **campos)

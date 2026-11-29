@@ -7,6 +7,7 @@ import pyomo.environ as pyo
 from .jusante import cota_canal, cota_operativa, nivel_montante, nivel_reservatorio_jusante, vazao_canal
 from .variaveis import queda_liquida
 
+TOLERANCIA_ENGOLIMENTO = 0.1  # m³/s por UHE e hora
 
 def criar_engolimento(m, cadastro):
     grupos = [(u, i) for u in m.uhe for i in m.len_vec if m.maq[u, i] > 0]
@@ -35,24 +36,11 @@ def criar_engolimento(m, cadastro):
 
     m.qmax_maq = pyo.Param(m.grupos_eng, m.T, mutable=True, initialize=inicial)
     if hasattr(m, "qlat_fpha") and hasattr(m, "curvas_jus"):
-        m.qref_eng = pyo.Param(m.uhe, m.T, mutable=True, initialize=0)
-        m.vref_eng = pyo.Param(m.uhe, m.T, mutable=True, initialize=0)
-        m.grad_vol_turb = pyo.Param(m.grupos_eng, m.T, mutable=True, initialize=0)
-        m.grad_vol_ger = pyo.Param(m.grupos_eng, m.T, mutable=True, initialize=0)
-        m.grad_eng = pyo.Param(m.grupos_eng, m.T, mutable=True, initialize=0)
-        m.qger_eng = pyo.Param(m.grupos_eng, m.T, mutable=True, initialize=inicial)
-        m.grad_ger = pyo.Param(m.grupos_eng, m.T, mutable=True, initialize=0)
-
-        def limite_local(m, u, i, t):
-            canal = m.fator_q_fpha[u] * m.u[u, t] + m.qlat_fpha[u, t]
-            return (m.qmax_maq[u, i, t] + m.grad_eng[u, i, t] * (canal - m.qref_eng[u, t])
-                    + m.grad_vol_turb[u, i, t] * (m.volume_medio_fpha[u, t] - m.vref_eng[u, t]))
-        m.limite_eng_local = pyo.Expression(m.grupos_eng, m.T, rule=limite_local)
-        def gerador(m, u, i, t):
-            canal = m.fator_q_fpha[u] * m.u[u, t] + m.qlat_fpha[u, t]
-            return (m.qger_eng[u, i, t] + m.grad_ger[u, i, t] * (canal - m.qref_eng[u, t])
-                    + m.grad_vol_ger[u, i, t] * (m.volume_medio_fpha[u, t] - m.vref_eng[u, t]))
-        m.limite_ger_local = pyo.Expression(m.grupos_eng, m.T, rule=gerador)
+        m.qref_eng = {}
+        def limite_inicial(m, u, i, t):
+            return m.qmax_maq[u, i, t].value
+        m.limite_eng_local = pyo.Expression(m.grupos_eng, m.T, rule=limite_inicial)
+        m.limite_ger_local = pyo.Expression(m.grupos_eng, m.T, rule=limite_inicial)
         m.limite_ger_eng = pyo.Constraint(m.grupos_eng, m.T, rule=lambda m, u, i, t:
             m.q_maq[u, i, t] <= m.limite_ger_local[u, i, t])
 
@@ -72,7 +60,7 @@ def limite_maquina(m, u, i, altura):
 
 
 def limite_aplicado(m, chave):
-    if hasattr(m, "grad_eng"):
+    if hasattr(m, "limite_eng_local"):
         return min(pyo.value(m.limite_eng_local[chave]), pyo.value(m.limite_ger_local[chave]))
     return m.qmax_maq[chave].value
 
@@ -89,26 +77,32 @@ def recalcular_limites(m):
             altura = altura_eng(m, u, (anterior + final) / 2, t)
             anterior = final
             desvio = 0.0
+            limites = {}
             for i in grupos:
                 chave = (u, i, t)
-                novos[chave] = limite_maquina(m, u, i, altura)
+                limites[chave] = limite_maquina(m, u, i, altura)
                 aplicado = limite_aplicado(m, chave)
-                desvio += m.maq[u, i] * abs(novos[chave] - aplicado)
+                desvio += m.maq[u, i] * abs(limites[chave] - aplicado)
+            if desvio > TOLERANCIA_ENGOLIMENTO:
+                novos.update(limites)
             desvio_max = max(desvio_max, desvio)
     return novos, desvio_max
 
 
-def atualizar_limites_locais(m):
+def atualizar_limites_locais(m, novos):
     """Linearização sucessiva em Qjus para os PLs com FPHA (m³/s por m³/s)."""
+    pendentes = {(u, t) for u, i, t in novos}
     for u in m.hef_eng:
         anterior = m.volmin[u] + m.v_util[u]
         for t in m.T:
             final = m.v[u, t].value
             volume = (anterior + final) / 2
-            montante = nivel_montante(m, u, volume)
             anterior = final
+            if (u, t) not in pendentes:
+                continue
+            montante = nivel_montante(m, u, volume)
             q = vazao_canal(m, u, t)
-            passo = m.qref_eng[u, t].value - q
+            passo = m.qref_eng.get((u, t), 0) - q
             if abs(passo) < 0.01:
                 passo = 0.01
             curva = m.curvas_jus.get(u)
@@ -119,16 +113,25 @@ def atualizar_limites_locais(m):
                 alturas.append(max(0, queda_liquida(m, u, montante - jus)))
             jus = cota_canal(curva, q, nivel) if curva else m.jusmed[u]
             alturas.append(max(0, queda_liquida(m, u, nivel_montante(m, u, volume + 0.01) - jus)))
+            delta_q = m.fator_q_fpha[u] * m.u[u, t] + m.qlat_fpha[u, t] - q
+            delta_v = m.volume_medio_fpha[u, t] - volume
             for i in m.len_vec:
                 k = u, i, t
                 if (u, i) in m.grupos_eng:
                     turb = [m.qef[u, i] * (h / m.hef_eng[u]) ** m.expoente_eng[u] for h in alturas]
                     ger = [m.potef[u, i] / (m.prod[u] * h) if h > 0 else m.q_maq[k].ub for h in alturas]
                     m.qmax_maq[k] = turb[0]
-                    m.grad_eng[k] = (turb[1] - turb[0]) / passo
-                    m.qger_eng[k] = ger[0]
-                    m.grad_ger[k] = (ger[1] - ger[0]) / passo
-                    m.grad_vol_turb[k] = (turb[2] - turb[0]) / 0.01
-                    m.grad_vol_ger[k] = (ger[2] - ger[0]) / 0.01
+                    m.limite_eng_local[k] = _limite_linear(turb, passo, delta_q, delta_v)
+                    m.limite_ger_local[k] = _limite_linear(ger, passo, delta_q, delta_v)
             m.qref_eng[u, t] = q
-            m.vref_eng[u, t] = volume
+
+
+def _limite_linear(limites, passo_q, delta_q, delta_v):
+    # Cada iteração publica a expressão com os coeficientes numéricos vigentes.
+    base, com_vazao, com_volume = limites
+    expressao = base
+    if com_vazao != base:
+        expressao += ((com_vazao - base) / passo_q) * delta_q
+    if com_volume != base:
+        expressao += ((com_volume - base) / 0.01) * delta_v
+    return expressao
