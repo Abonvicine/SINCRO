@@ -1,5 +1,6 @@
 import io
 import json
+from math import inf, nextafter
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -64,11 +65,12 @@ class CicloRelaxacaoTest(unittest.TestCase):
         recalcular.assert_not_called()
         relatorio.assert_called_once()
         self.assertEqual(fases, [True, False])
-        self.assertEqual((m.RE_7.lb, m.RE_7.ub), (1.1234567, 4))
-        self.assertEqual((m.RH_8.lb, m.RH_8.ub), (-4, -1.1234567))
+        inferior = nextafter(1.123456789, -inf)
+        self.assertEqual((m.RE_7.lb, m.RE_7.ub), (inferior, 4))
+        self.assertEqual((m.RH_8.lb, m.RH_8.ub), (-4, -inferior))
         self.assertEqual((m.RH_9.lb, m.RH_9.ub), (0, 4))
-        self.assertEqual(m.limites_fpha.ub, 1.1234568)
-        self.assertEqual(m.power_bal.lb, 1.1234567)
+        self.assertEqual(m.limites_fpha.ub, nextafter(1.123456789, inf))
+        self.assertEqual(m.power_bal.lb, inferior)
         self.assertEqual(m.power_bal.ub, 3)
         registros = list(map(json.loads, eventos.getvalue().splitlines()))
         self.assertEqual([e["etapa"] for e in registros if e["evento"] == "etapa"],
@@ -81,10 +83,15 @@ class CicloRelaxacaoTest(unittest.TestCase):
                  - 2e-5*m.x[3] + 1.2e-5*m.x[4] + 1.2e-5*m.x[4] - 3e-5*m.x[5])
         corpo = arredondar_linha(linha, 2)
         self.assertEqual(pyo.value(corpo), 4e-7)
-        for i, coef in enumerate([0, 0, 2e-5, -2e-5, 2.4e-5, -3e-5]):
+        for i, coef in enumerate([1.8e-5, -1.8e-5, 2e-5, -2e-5, 2.4e-5, -3e-5]):
             m.x[i].value = 1
             self.assertAlmostEqual(pyo.value(corpo), 4e-7 + coef, places=16)
             m.x[i].value = 0
+        linha = m.x[0] + (0.1 + 0.2 - 0.3)*m.x[1] + 1e-10*m.x[2]
+        m.x[1].value = 1
+        m.x[2].value = 1
+        self.assertEqual(pyo.value(arredondar_linha(linha, 1)), 1e-10)
+        self.assertEqual(pyo.value(arredondar_linha(1e-18*m.x[1], 1)), 1e-18)
 
     def test_escala_preserva_desvio_e_custo_fisicos(self):
         m, sistema = caso()
@@ -114,11 +121,10 @@ class CicloRelaxacaoTest(unittest.TestCase):
             if not com_folgas:
                 aplicar_relaxacoes(m, self.fail)
             solver.solve(m)
-            self.assertGreater(solver.highs_options["user_objective_scale"], 0)
-            self.assertGreater(m.fatores_duais[m.power_bal], 1)
+            self.assertNotIn("user_objective_scale", solver.highs_options)
             self.assertAlmostEqual(m.x.value, 1e-6, places=12)
             dual = solver.get_duals([m.power_bal])[m.power_bal]
-            self.assertAlmostEqual(dual * m.fatores_duais[m.power_bal], 5e-6, places=12)
+            self.assertAlmostEqual(dual, 5e-6, places=12)
 
     def test_custos_de_fluxo_e_corte_horarios(self):
         m = pyo.ConcreteModel()

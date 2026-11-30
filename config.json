@@ -6,7 +6,7 @@
     "SEQUENCIA_EXECUCAO": "DIRETO",
     "SOLVER":"appsi_highs",
     "METODO_LP": "hipo",
-    "GAP_CONVERGENCIA": 1e-5,
+    "GAP_CONVERGENCIA": 1e-6,
     "HABILITA_FOLGAS_ULTIMO_PL": true,
     "PROD_HIDR":"FPHA",
     "REUTILIZAR_CORTES_FPHA": true,

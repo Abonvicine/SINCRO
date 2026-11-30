@@ -4,7 +4,6 @@ from contextlib import contextmanager
 from datetime import datetime
 import json
 import logging
-from shutil import copy2
 from traceback import print_exc
 
 from pyomo.common.log import LogStream
@@ -19,12 +18,8 @@ def registrar(arquivo, evento, **campos):
 
 @contextmanager
 def abrir_logs(saidas, config):
-    """Preserva os logs da execução anterior antes de iniciar os do caso atual."""
+    """Reinicia os dois logs na pasta de saída da execução."""
     saidas.mkdir(parents=True, exist_ok=True)
-    for nome in ("highs.log", "inviab.log"):
-        atual = saidas / nome
-        if atual.is_file():
-            copy2(atual, atual.with_suffix(".anterior.log"))
     with (saidas / "highs.log").open("a", encoding="utf-8", buffering=1) as highs, (
         saidas / "inviab.log"
     ).open("w", encoding="utf-8") as inviabilidades:

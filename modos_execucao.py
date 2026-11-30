@@ -1,15 +1,14 @@
 from functools import partial
 from datetime import datetime, timedelta
-from math import floor, isfinite, log2
+from math import isfinite
 from pathlib import Path
 
-import numpy as np
 from pyomo.contrib.appsi.solvers import Highs
 from pyomo.environ import Constraint, SolverFactory, Suffix, value
 
 from core import model
 from core.engolimento import atualizar_limites_locais, recalcular_limites
-from core.diagnostico import FISICAS, abrir_folgas, aplicar_relaxacoes, faltas_em_cabeceiras, fator_limite_pequeno
+from core.diagnostico import FISICAS, abrir_folgas, aplicar_relaxacoes, faltas_em_cabeceiras
 import read_data
 from energia import manter_processamento
 from terminal import campo, mensagem
@@ -17,27 +16,6 @@ from logs_execucao import abrir_logs, configurar_log_solver, registrar, registra
 
 
 class HighsDespacho(Highs):
-    def _solve(self, timer):
-        # A escala nativa é revertida pelo HiGHS antes da leitura do objetivo e dos duais.
-        lp = self._solver_model
-        menor, maior = float("inf"), 0.0
-        for inicio in range(0, lp.getNumCol(), 65536):
-            indices = np.arange(inicio, min(inicio + 65536, lp.getNumCol()), dtype=np.int32)
-            _, _, custos, _, _, _ = lp.getCols(len(indices), indices)
-            magnitudes = np.abs(custos[custos != 0])
-            if magnitudes.size:
-                menor = min(menor, magnitudes.min())
-                maior = max(maior, magnitudes.max())
-        expoente = int(log2(fator_limite_pequeno(menor)))
-        if expoente and maior:
-            expoente = min(expoente, max(0, floor(log2(1e6 / maior))))
-        self.highs_options["user_objective_scale"] = expoente
-        # O HiPO pode encerrar com resíduos duais acima da tolerância depois
-        # de desfazer a escala. O crossover permite o refinamento por simplex.
-        if self.highs_options.get("solver") == "hipo":
-            self.highs_options["run_crossover"] = "on" if expoente else "choose"
-        return super()._solve(timer)
-
     def update(self, timer=None):
         # APPSI remove e reinsere linhas ao atualizar o engolimento. A base
         # anterior ainda usa a ordem da matriz antes dessa atualização.
@@ -101,7 +79,6 @@ def _reduzir_horizonte(sistema):
         },
     }
 
-
 def executar_estudo(pasta, config, saidas):
     with manter_processamento(), abrir_logs(saidas, config) as logs:
         mensagem("ETAPA", "Lendo cadastros e séries de entrada.")
@@ -163,7 +140,7 @@ def _solucionar(solver, m, metodo, log):
     if reiniciar:
         if not solver.warm_start_capable():
             raise RuntimeError("O solver selecionado não aceita a partida pelo último ótimo.")
-        opcoes_partida["warmstart"] = True
+        opcoes_partida["warmstart"] = True5
     resultado = solver.solve(m, tee=getattr(getattr(solver, "config", None), "tee", False),
                              load_solutions=False, **opcoes_partida)
     status = str(resultado.solver.termination_condition)
@@ -214,7 +191,6 @@ def _criar_solver(config, highs):
     opcoes["run_crossover"] = "choose"
     return solver
 
-
 def _verificar_gpu_nvidia(threads, log):
     import highspy
 
@@ -241,7 +217,6 @@ def _verificar_gpu_nvidia(threads, log):
         raise RuntimeError("HiPDLP não confirmou execução em GPU NVIDIA. Verifique o driver e use "
                            "highspy compilado com CUDA (-DCUPDLP_GPU=ON). Consulte highs.log.")
 
-
 def _parametros_execucao(config):
     if config.get("SEQUENCIA_EXECUCAO", "SEQUENCIAL") not in ("SEQUENCIAL", "DIRETO"):
         raise ValueError("SEQUENCIA_EXECUCAO deve ser SEQUENCIAL ou DIRETO")
@@ -258,7 +233,6 @@ def _parametros_execucao(config):
             raise ValueError("GAP_CONVERGENCIA deve ser um número finito maior ou igual a 1e-10")
     return metodo
 
-
 def _etapa_componente(nome):
     if nome.startswith("RE_") or nome in ("minimo_termico", "minimo_renovavel"):
         return 2
@@ -267,7 +241,6 @@ def _etapa_componente(nome):
     if nome in FISICAS:
         return 1
     raise ValueError(f"Restrição sem etapa de entrada: {nome}")
-
 
 def _gerar_relatorios(m, config, saidas):
     if config["SALVAR_MODELO_TXT"]:
@@ -280,7 +253,6 @@ def _gerar_relatorios(m, config, saidas):
                 folgas_operativas=value(m.pen_slack), folgas_fisicas=value(m.pen_fisica),
                 custo_futuro=value(m.fcf), total=value(m.obj) * 1000)
 
-
 def _resolver(sistema, saidas, highs, inviabilidades):
     sistema = _reduzir_horizonte(sistema)
     config = sistema["config"]
@@ -289,7 +261,7 @@ def _resolver(sistema, saidas, highs, inviabilidades):
     if metodo == "gpu_nvidia":
         _verificar_gpu_nvidia(config["NUMERO_THREADS"], highs)
     print(f"Solver: {config['SOLVER']} | Horizonte: {config['PER_INI']} a {config['PER_FIM']}", file=highs)
-    mensagem("ETAPA", "Montando o despacho.")
+    mensagem("ETAPA", "Montando o problema de despacho.")
     m = model.build(sistema)
     m.dual = Suffix(direction=Suffix.IMPORT)
     for uhe, hora, falta in faltas_em_cabeceiras(m):
@@ -301,7 +273,7 @@ def _resolver(sistema, saidas, highs, inviabilidades):
     grupos = {1: [], 2: [], 3: []}
     inativas = []
     for componente in list(m.component_objects(Constraint, active=True)):
-        if componente.local_name in ("medicao_corte", "teto_corte", "medicao_vert_turbina"):
+        if componente.local_name in ("medicao_corte", "medicao_vert_turbina"):
             continue  # Definição de custo, ativa em todos os PLs e sem folga.
         numero = 1 if direto else _etapa_componente(componente.local_name)
         grupos[numero].append(componente)
@@ -317,7 +289,7 @@ def _resolver(sistema, saidas, highs, inviabilidades):
     if not manter_folgas:
         etapas += ("sem_folgas",)
     for numero, etapa in enumerate(etapas, start=1):
-        titulo = f"Etapa {numero}/{len(etapas)} — {etapa.replace('_', ' ')}"
+        titulo = f"Resolvendo PL {numero}/{len(etapas)} — {etapa.replace('_', ' ')}"
         mensagem("ETAPA", titulo)
         print(f"\n=== {titulo} ===", file=highs, flush=True)
         if numero <= etapa_completa:

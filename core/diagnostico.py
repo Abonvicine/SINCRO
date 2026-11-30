@@ -1,32 +1,25 @@
 """Folgas contínuas e transferência dos desvios para os limites do próximo PL."""
-from math import ceil, floor, log2
-from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
+import math
+from math import floor, log2
 
 import pyomo.environ as pyo
 from pyomo.repn import generate_standard_repn
 from pyomo.core.expr.numeric_expr import LinearExpression
 
 
-LIMIAR_COEFICIENTE = 1e-5
-LIMIAR_LIMITE_HIGHS = 1e-4
-
-
-def fator_limite_pequeno(limite):
-    """Amplia limites pequenos por potência de dois, com multiplicador limitado."""
-    magnitude = abs(limite)
-    if 0 < magnitude < LIMIAR_LIMITE_HIGHS:
-        return 2 ** min(16, ceil(log2(LIMIAR_LIMITE_HIGHS) - log2(magnitude)))
-    return 1
+ALVO_MINIMO_ESCALA = 1e-5
 
 
 def arredondar_linha(corpo, escala, repn=None):
-    """Zera termos da mesma variável após agregação e divisão pela escala da linha."""
+    """Limpa resíduos abaixo de um passo de precisão da linha agregada."""
     if repn is None:
         repn = generate_standard_repn(corpo, compute_values=False, quadratic=False)
     if not repn.is_linear():
         raise ValueError("O arredondamento da matriz exige uma restrição linear")
-    manter = [i for i, c in enumerate(repn.linear_coefs)
-              if abs(pyo.value(c)) / escala >= LIMIAR_COEFICIENTE]
+    magnitudes = [abs(pyo.value(c)) for c in repn.linear_coefs]
+    limiar = min(math.ulp(max(magnitudes, default=0.0)), escala * math.ulp(1.0))
+    manter = [i for i, a in enumerate(magnitudes)
+              if a >= limiar or not pyo.is_constant(repn.linear_coefs[i])]
     if len(manter) == len(repn.linear_coefs):
         return corpo
     return LinearExpression(constant=repn.constant,
@@ -50,35 +43,19 @@ PENALIDADES_ESPECIFICAS = {
 }
 
 
-def _fator_escala(corpo):
+def _fator_escala(repn):
     # Equilibra linhas com coeficientes grandes por uma potência de dois.
     # Evita que a divisão elimine um coeficiente que já atinge o limiar.
-    repn = generate_standard_repn(corpo, quadratic=False)
-    magnitudes = [abs(c) for c in repn.linear_coefs if c]
+    magnitudes = [abs(pyo.value(c)) for c in repn.linear_coefs]
     if not magnitudes:
         return 1
     # A folga também entra na linha, inicialmente com coeficiente unitário.
-    menor = min((a for a in magnitudes if a >= LIMIAR_COEFICIENTE), default=1.0)
-    divisor = min(max(magnitudes), min(1.0, menor) / LIMIAR_COEFICIENTE)
+    menor = min((a for a in magnitudes if a), default=1.0)
+    divisor = min(max(magnitudes), min(1.0, menor) / ALVO_MINIMO_ESCALA)
     return 2 ** floor(log2(divisor)) if divisor >= 2 else 1
 
 
-def _definir_linha(r, inf, corpo, sup, escala, constante):
-    # O HiGHS recebe o limite líquido após transpor a constante do corpo.
-    rhs = [abs((pyo.value(limite) - pyo.value(constante)) / escala)
-           for limite in (inf, sup) if limite is not None]
-    fator = max(map(fator_limite_pequeno, rhs), default=1)
-    if fator > 1:
-        coeficientes = generate_standard_repn(corpo, quadratic=False).linear_coefs
-        maior = max(max(rhs), max((abs(c) / escala for c in coeficientes), default=0))
-        fator = min(fator, 2 ** max(0, floor(log2(1e6) - log2(maior))))
-    escala /= fator
-    if r.parent_component().local_name in ("power_bal", "hydro_bal", "hydro_target"):
-        fatores = r.model().fatores_duais
-        if escala != 1:
-            fatores[r] = 1 / escala
-        else:
-            fatores.pop(r, None)
+def _definir_linha(r, inf, corpo, sup, escala):
     if escala != 1:
         inf = None if inf is None else inf / escala
         sup = None if sup is None else sup / escala
@@ -95,7 +72,7 @@ def ajustar_escala_folga(peso, escala_linha):
     alvo_rs = 16_000
     if peso <= 2 * alvo_rs:
         return 1.0
-    expoente = min(floor(log2(peso / alvo_rs)), max(0, floor(-log2(escala_linha * LIMIAR_COEFICIENTE))))
+    expoente = min(floor(log2(peso / alvo_rs)), max(0, floor(-log2(escala_linha * ALVO_MINIMO_ESCALA))))
     return 2.0 ** -expoente
 
 
@@ -114,7 +91,6 @@ def abrir_folgas(m, sistema, componentes=None):
     if not hasattr(m, "folgas"):
         m.folgas = pyo.VarList(domain=pyo.NonNegativeReals, initialize=0)
         m.linhas_com_folga = []
-        m.fatores_duais = {}
     if componentes is None:
         componentes = m.component_objects(pyo.Constraint, active=True)
     parcelas = {True: [], False: []}
@@ -136,9 +112,9 @@ def abrir_folgas(m, sistema, componentes=None):
             if nome == "future_cost":
                 # A FCF está em mil R$ e cada linha foi dividida por uma escala própria.
                 peso = 1000 * penalidades["FATOR_FOLGA_FISICA"] * m.escalas_fcf[r.index()]
-            escala = (_fator_escala(corpo) if nome.startswith(("RE_", "RH_"))
-                      or nome in ("limites_fpha", "limite_grupo_fpha") else 1)
             repn = generate_standard_repn(corpo, compute_values=False, quadratic=False)
+            escala = (_fator_escala(repn) if nome.startswith(("RE_", "RH_"))
+                      or nome in ("limites_fpha", "limite_grupo_fpha") else 1)
             if nome in ("q_limits", "limite_ger_eng") and r.index() in getattr(m, "limite_eng_local", ()):
                 # As secantes mudam entre PLs. A mesma expressão nomeada alimenta
                 # a restrição e a medição física do desvio, inclusive sem folgas.
@@ -153,9 +129,9 @@ def abrir_folgas(m, sistema, componentes=None):
                 corpo = arredondar_linha(corpo, escala, repn)
             unidade = ajustar_escala_folga(peso, escala)
             parcelas[eh_fisica].append((peso * unidade) * (positiva + negativa))
-            m.linhas_com_folga.append((r, inferior, corpo, superior, igualdade, peso, escala, repn.constant))
+            m.linhas_com_folga.append((r, inferior, corpo, superior, igualdade, peso, escala))
             ajustado = corpo + unidade * (positiva - negativa)
-            _definir_linha(r, inferior, ajustado, superior, escala, repn.constant)
+            _definir_linha(r, inferior, ajustado, superior, escala)
     m.pen_slack.set_value(m.pen_slack.expr + pyo.quicksum(parcelas[False]))
     m.pen_fisica.set_value(m.pen_fisica.expr + pyo.quicksum(parcelas[True]))
 
@@ -165,7 +141,7 @@ def aplicar_relaxacoes(m, registrar_ajuste, tolerancia=1e-7, manter_folgas=False
     if not manter_folgas and not hasattr(m, "ajustes_balancos"):
         m.ajustes_balancos = {}
     quantidade = 0
-    for r, inf, corpo, sup, igualdade, custo, escala, constante in m.linhas_com_folga:
+    for r, inf, corpo, sup, igualdade, custo, escala in m.linhas_com_folga:
         # Um método de pontos interiores pode devolver folgas pequenas em ambos
         # os sentidos, inclusive em linhas satisfeitas. Medir a violação da linha original.
         realizado = pyo.value(corpo)
@@ -179,10 +155,8 @@ def aplicar_relaxacoes(m, registrar_ajuste, tolerancia=1e-7, manter_folgas=False
                 registrar_ajuste(r, desvio, custo, limite, limite)
                 continue
             novo_limite = realizado
-            if direto and round(realizado, 7) != realizado:
-                sentido = ROUND_CEILING if desvio > 0 else ROUND_FLOOR
-                novo_limite = float(Decimal(str(realizado)).quantize(Decimal("0.0000001"), rounding=sentido))
             if direto:
+                novo_limite = math.nextafter(realizado, math.inf if desvio > 0 else -math.inf)
                 registrar_ajuste(r, desvio, custo, limite, novo_limite)
             else:
                 registrar_ajuste(r, desvio, custo, limite)
@@ -202,7 +176,7 @@ def aplicar_relaxacoes(m, registrar_ajuste, tolerancia=1e-7, manter_folgas=False
             else:
                 inf = novo_limite if direto else inf + desvio
         if not manter_folgas:
-            _definir_linha(r, inf, corpo, sup, escala, constante)
+            _definir_linha(r, inf, corpo, sup, escala)
     if manter_folgas:
         return quantidade
     m.pen_slack.set_value(0)

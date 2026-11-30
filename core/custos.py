@@ -1,7 +1,7 @@
 from math import isfinite
 
 import pyomo.environ as pyo
-from .diagnostico import LIMIAR_COEFICIENTE, LIMIAR_LIMITE_HIGHS, fator_limite_pequeno
+from .diagnostico import ALVO_MINIMO_ESCALA
 
 """Cortes de custo futuro, custos imediatos e penalidades do despacho."""
 
@@ -23,8 +23,8 @@ def create_future_cost_constraint(model, sist):
                   if coef and model.volmax[uhe] != model.volmin[uhe]]
         # Em outros decks, limitar a divisão para não tornar um termo pequeno
         # desprezível para o solver. O coeficiente da própria FCF é 1.
-        menor_coef = min((abs(coef) for _, coef in termos if abs(coef) >= LIMIAR_COEFICIENTE), default=1.0)
-        escala_corte = max(1.0, min(10_000.0, menor_coef / LIMIAR_COEFICIENTE))
+        menor_coef = min((abs(coef) for _, coef in termos), default=1.0)
+        escala_corte = max(1.0, min(10_000.0, menor_coef / ALVO_MINIMO_ESCALA))
         parcela_volume = sum(
             (coef / escala_corte) * (model.v[uhe, ultima_hora] - model.volmin[uhe])
             for uhe, coef in termos
@@ -54,15 +54,10 @@ def create_objective(model, penalidades):
         # Epígrafo horário: uma oferta relaxada nunca gera crédito por corte negativo.
         ofertas = [(s, f, t) for s, f, t in m.oferta_renovavel
                    if f in m.unsi_cut and m.gen_ren_max[s, f, t] > 0]
-        pequenas = {k: fator_limite_pequeno(m.gen_ren_max[k]) for k in ofertas
-                    if m.gen_ren_max[k] < LIMIAR_LIMITE_HIGHS}
         m.corte_renovavel = pyo.Var(ofertas, domain=pyo.NonNegativeReals,
-                                    bounds=lambda m, *k: (0, None if k in pequenas else m.gen_ren_max[k]))
-        # Para ofertas pequenas, representar o mesmo teto em uma linha escalada.
-        m.teto_corte = pyo.Constraint(list(pequenas), rule=lambda m, *k:
-            pequenas[k] * m.corte_renovavel[k] <= pequenas[k] * m.gen_ren_max[k])
+                                    bounds=lambda m, *k: (0, m.gen_ren_max[k]))
         m.medicao_corte = pyo.Constraint(ofertas, rule=lambda m, *k:
-            pequenas.get(k, 1) * (m.corte_renovavel[k] + m.ren[k]) >= pequenas.get(k, 1) * m.gen_ren_max[k])
+            m.corte_renovavel[k] + m.ren[k] >= m.gen_ren_max[k])
         m.pen_corte.set_value(preco_corte * pyo.quicksum(m.corte_renovavel.values()))
     m.pen_slack = pyo.Expression(expr=0)
     m.pen_fisica = pyo.Expression(expr=0)
