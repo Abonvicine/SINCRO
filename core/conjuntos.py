@@ -24,12 +24,13 @@ def create_sets(model, sist):
         cod for cod, fonte in sist["unsi"].items() if fonte["HABILITA_CORTE"]
     ])
 
-    fluxos = []
+    capacidades = {}
     for ligacoes in sist["interc"].values():
-        for ligacao in ligacoes:
+        for ligacao, dados in ligacoes.items():
             origem, destino = ligacao.split(">")
-            fluxos.append((int(origem), int(destino)))
-    model.flux = pyo.Set(initialize=fluxos)
+            capacidades[int(origem), int(destino)] = dados["LIM"]
+    model.flux = pyo.Set(dimen=2, initialize=list(capacidades))
+    model.cap_interc = pyo.Param(model.flux, initialize=capacidades, within=pyo.NonNegativeReals)
 
     subs = sist["sub"]
     model.sub = pyo.Set(initialize=list(subs))

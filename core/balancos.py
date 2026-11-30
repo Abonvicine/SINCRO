@@ -74,7 +74,7 @@ def _balanco_eletrico(m):
 
 
 def create_operative_constraints(model, sist):
-    dinamico = sist["config"].get("HABILITA_ENGOLIMENTO_MAXIMO", False)
+    dinamico = sist["config"].get("HABILITA_ENGOLIMENTO_MAXIMO", False) and not model.engolimento_por_cortes
     if dinamico:
         criar_engolimento(model, sist["uhe"])
 
@@ -86,6 +86,8 @@ def create_operative_constraints(model, sist):
 
     def turbinamento(m, uhe, i, t):
         if not m.maq[uhe, i]:
+            return pyo.Constraint.Skip
+        if m.engolimento_por_cortes and (uhe, i) in m.grupos_fpha:
             return pyo.Constraint.Skip
         if hasattr(m, "limite_eng_local") and (uhe, i) in m.grupos_fpha:
             return m.q_maq[uhe, i, t] <= m.limite_eng_local[uhe, i, t]

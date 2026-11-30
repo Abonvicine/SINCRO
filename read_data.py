@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 import json
 from pathlib import Path
 from math import isfinite
@@ -85,6 +85,8 @@ def vazoes(path):
 
 def report(m,config, outpath = "./Saidas"):
     ajustes = dict(getattr(m, "ajustes_balancos", {}))
+    for chave, (corpo, limite) in getattr(m, "balancos_relaxados", {}).items():
+        ajustes[chave] = pyo.value(corpo) - limite
     for linha, inferior, corpo, *_ in getattr(m, "linhas_com_folga", ()):
         familia = linha.parent_component().local_name
         if familia in ("hydro_bal", "power_bal"):
@@ -93,11 +95,55 @@ def report(m,config, outpath = "./Saidas"):
     # Relatorio de hidros
     hidro_rows = []
 
+    jusantes = {origem: destino for destino in m.uhe
+                for origem in (m.uhe_mont[destino] if hasattr(m, "uhe_mont") else ())}
+    mercado_grupo = {(u, g): s for s, grupos in getattr(m, "maq_sub", {}).items()
+                     for u, g in grupos if m.maq[u, g]}
+    mercado_ute = {u: s for s, usinas in getattr(m, "ute_sub", {}).items() for u in usinas}
+    mercados_uhe = {}
+    for (u, _), s in mercado_grupo.items():
+        mercados_uhe.setdefault(u, set()).add(s)
+    def dual_em_reais(linha):
+        dual = getattr(m, "dual", {}).get(linha)
+        return None if dual is None else 1000 * getattr(m, "fatores_duais", {}).get(linha, 1) * dual
+
     for i in m.uhe:
+        mercados = mercados_uhe.get(i, set())
         for t in m.T:
             agua = ajustes.get(("hydro_bal", (i, t)), 0) / 0.0036
+            fpha = diagnostico_fpha(m, i, t) if i in getattr(m, "uhe_fpha", ()) else {}
+            oferta = {}
+            if hasattr(m, "prod_const"):
+                rho = fpha["produtibilidade_mw_por_m3s"] if fpha else pyo.value(m.prod_const[i])
+                capacidade = 0.0
+                for g in m.len_vec:
+                    if m.maq[i,g]:
+                        qmax = limite_aplicado(m, (i,g,t)) if hasattr(m,"qmax_maq") else m.qef[i,g]
+                        if hasattr(m, "potencia_efetiva_maq") and (i,g) in m.grupos_fpha:
+                            cap_grupo = m.maq[i,g] * m.potencia_efetiva_maq[i,g]
+                        else:
+                            cap_grupo = m.maq[i,g] * min(m.potef[i,g], rho * max(0, qmax))
+                        capacidade += cap_grupo
+                        if len(mercados) > 1 and (i, g) in mercado_grupo:
+                            sub = mercado_grupo[i, g]
+                            for campo, mw in ((f"capacidade_sub_{sub}", cap_grupo),
+                                              (f"geracao_sub_{sub}", pyo.value(m.gh_maq[i,g,t]))):
+                                oferta[campo] = oferta.get(campo, 0) + mw
+                # Dual do balanço mede a variação de custo por hm³ adicional.
+                # O uso local perde água na origem e a entrega à próxima UHE.
+                origem = dual_em_reais(m.hydro_bal[i,t])
+                destino = jusantes.get(i)
+                jus = 0
+                if destino is not None:
+                    chegada = t + timedelta(hours=m.tviag[i,destino])
+                    if chegada in m.T:
+                        jus = dual_em_reais(m.hydro_bal[destino,chegada])
+                valor = jus - origem if origem is not None and jus is not None else None
+                oferta.update(produtibilidade_mw_por_m3s=rho, capacidade_hidro_mw=capacidade,
+                              agua_oportunidade_rs_hm3=valor)
             hidro_rows.append({
                 "uhe": i,
+                "submercado": next(iter(mercados)) if len(mercados) == 1 else None,
                 "hora": t,
                 "volume": pyo.value(m.v[i,t]),
                 "qinc": pyo.value(m.afl[i,t]),
@@ -105,6 +151,8 @@ def report(m,config, outpath = "./Saidas"):
                 "qevap": pyo.value(m.qevap[i, t]),
                 "qmont": pyo.value(m.qmont[i,t]),
                 "qtur": pyo.value(m.u[i,t]),
+                **({"vert_turbina_m3s": sum(pyo.value(m.vert_turbina[i,g,t]) for g in m.len_vec
+                                             if (i,g) in m.grupos_fpha)} if hasattr(m, "vert_turbina") else {}),
                 **(diagnostico_canal(m, i, t) if hasattr(m, "curvas_jus") else {}),
                 **({"qmax_eng": sum(m.maq[i, g] * limite_aplicado(m, (i, g, t))
                                      for g in m.len_vec if (i, g) in m.grupos_eng)}
@@ -113,7 +161,7 @@ def report(m,config, outpath = "./Saidas"):
                 "qdesv": pyo.value(m.dv[i,t]),
                 "qbomb": pyo.value(m.b[i,t]),
                 "ghidro": pyo.value(m.gh[i,t]),
-                **(diagnostico_fpha(m, i, t) if i in getattr(m, "uhe_fpha", ()) else {}),
+                **fpha, **oferta,
                 "folga_agua_adicionada": max(agua, 0),
                 "folga_agua_retirada": max(-agua, 0),
                 **({"qevap_calculada": pyo.value(m.qevap_calculada[i, t]),
@@ -134,6 +182,7 @@ def report(m,config, outpath = "./Saidas"):
         for t in m.T:
             term_rows.append({
                 "ute": i,
+                "submercado": mercado_ute.get(i),
                 "hora": t,
                 "cvu": pyo.value(m.cvu[i]),
                 "inflexibilidade": pyo.value(m.inflex_term[i]),
@@ -158,7 +207,7 @@ def report(m,config, outpath = "./Saidas"):
     df_itc = pd.DataFrame(itc_rows)
     df_itc.to_excel(f"{outpath}/intercambio.xlsx", index=False)
     
-    # Relatorio de cmo    
+    # Relatorio de cmo
     cmo_rows = []
 
     for s in m.sub:
@@ -166,7 +215,7 @@ def report(m,config, outpath = "./Saidas"):
             cmo_rows.append({
                 "submercado": s,
                 "hora": t,
-                "cmo": m.dual[m.power_bal[s,t]] * 1000 if hasattr(m, "dual") else None
+                "cmo": dual_em_reais(m.power_bal[s,t])
             })
 
     df_cmo = pd.DataFrame(cmo_rows)
@@ -178,11 +227,7 @@ def report(m,config, outpath = "./Saidas"):
     if config["HABILITA_META_VARM"]:
         for i in m.uhe:
 
-            dual = (
-                m.dual[m.hydro_target[i]]
-                if hasattr(m, "dual")
-                else None
-            )
+            dual = dual_em_reais(m.hydro_target[i])
 
             valor_agua = -dual if dual is not None else None
 
@@ -191,7 +236,8 @@ def report(m,config, outpath = "./Saidas"):
                 "volume_final": pyo.value(m.v[i, m.T.last()]),
                 "volume_meta": pyo.value(m.v_meta[i]),
                 "dual_meta": dual,
-                "valor_agua": valor_agua
+                "valor_agua": valor_agua,
+                "unidade_marginal": "R$/hm³"
             })
 
         df_va = pd.DataFrame(va_rows)
@@ -217,7 +263,7 @@ def report(m,config, outpath = "./Saidas"):
             demanda = pyo.value(m.demanda[s,t])
             demanda_liq = demanda - ren
 
-            cmo = m.dual[m.power_bal[s,t]] if hasattr(m, "dual") else None
+            cmo = dual_em_reais(m.power_bal[s,t])
 
             rows.append({
                 "submercado": s,
@@ -229,6 +275,7 @@ def report(m,config, outpath = "./Saidas"):
                 "interc_net": interc,
                 "deficit": deficit,
                 "demanda": demanda,
+                "consumo_bombas": pyo.value(m.demand_bomb_tot[s,t]) if hasattr(m,"demand_bomb_tot") else 0,
                 "curtail": curtail,
                 "demanda_liq": demanda_liq,
                 "folga_energia_adicionada": max(-energia, 0),
@@ -299,12 +346,19 @@ def ler_penalidades(caminho):
         valores = yaml.safe_load(arquivo)
     if isinstance(valores, dict):
         valores.setdefault("FOLGA_OPERATIVA", valores.get("DEFICIT"))
-    for chave in ("FOLGA_OPERATIVA", "DEFICIT", "VERTIMENTO", "FATOR_FOLGA_FISICA"):
+    obrigatorias = ("FOLGA_OPERATIVA", "DEFICIT", "VERTIMENTO", "FATOR_FOLGA_FISICA")
+    opcionais = ("TURBINAMENTO", "VERTIMENTO_TURBINA", "DESVIO", "INTERCAMBIO", "CORTE_RENOVAVEL",
+                 "VIOLACAO_FPHA", "VIOLACAO_EVAPORACAO", "VIOLACAO_META_VOLUME")
+    for chave in obrigatorias + opcionais:
+        if chave in opcionais and chave not in valores:
+            continue
         if not isinstance(valores, dict) or chave not in valores:
             raise ValueError(f"{caminho.name}: chave obrigatória ausente: {chave}")
         valor = valores[chave]
         if type(valor) not in (int, float) or not isfinite(valor) or valor < 0:
             raise ValueError(f"{caminho.name}: {chave} deve ser um número finito maior ou igual a zero")
+        if chave.startswith("VIOLACAO_") and valor == 0:
+            raise ValueError(f"{caminho.name}: {chave} deve ser positiva")
     if valores["FOLGA_OPERATIVA"] <= 0:
         raise ValueError(f"{caminho.name}: FOLGA_OPERATIVA deve ser positiva")
     if valores["FATOR_FOLGA_FISICA"] <= 1:

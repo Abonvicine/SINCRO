@@ -13,9 +13,6 @@ def criar_evaporacao(m, sist):
     derivada_area = {}
     limites = {}
     ativas = [u for u in m.uhe if sist["uhe_init"][u].get("HABILITA_EVAPORACAO", True)]
-    for uhe in m.uhe:
-        if m.volmax[uhe] < m.volmin[uhe]:
-            raise ValueError(f"UHE {uhe}: volume máximo inferior ao mínimo")
     for uhe in ativas:
         cadastro = sist["uhe"][uhe]
         for campo in (f"{prefixo}{i}" for prefixo in ("PCV", "PAC") for i in range(5)):

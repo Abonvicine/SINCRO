@@ -1,4 +1,7 @@
+from math import isfinite
+
 import pyomo.environ as pyo
+from .diagnostico import LIMIAR_COEFICIENTE, LIMIAR_LIMITE_HIGHS, fator_limite_pequeno
 
 """Cortes de custo futuro, custos imediatos e penalidades do despacho."""
 
@@ -9,13 +12,19 @@ def create_future_cost_constraint(model, sist):
     # Arquivo e variável em mil R$. Dividir a linha inteira mantém o peso da FCF
     # no objetivo e evita coeficientes e lados direitos excessivos no solver.
     model.escalas_fcf = {}
-    for corte in sist["cortes"]["cuts"].values():
+    if len(set(usinas)) != len(usinas):
+        raise ValueError("FCF: UHE repetida na lista de volumes dos cortes")
+    for codigo, corte in sist["cortes"]["cuts"].items():
+        if len(corte["coef"]) != len(usinas):
+            raise ValueError(f"FCF, corte {codigo}: esperado um coeficiente por UHE")
+        if not all(type(x) in (int, float) and isfinite(x) for x in (corte["rhs"], *corte["coef"])):
+            raise ValueError(f"FCF, corte {codigo}: intercepto e coeficientes devem ser reais finitos")
         termos = [(uhe, coef) for uhe, coef in zip(usinas, corte["coef"])
                   if coef and model.volmax[uhe] != model.volmin[uhe]]
         # Em outros decks, limitar a divisão para não tornar um termo pequeno
         # desprezível para o solver. O coeficiente da própria FCF é 1.
-        menor_coef = min((abs(coef) for _, coef in termos), default=1.0)
-        escala_corte = max(1.0, min(10_000.0, menor_coef / 1e-7))
+        menor_coef = min((abs(coef) for _, coef in termos if abs(coef) >= LIMIAR_COEFICIENTE), default=1.0)
+        escala_corte = max(1.0, min(10_000.0, menor_coef / LIMIAR_COEFICIENTE))
         parcela_volume = sum(
             (coef / escala_corte) * (model.v[uhe, ultima_hora] - model.volmin[uhe])
             for uhe, coef in termos
@@ -29,9 +38,36 @@ def create_objective(model, penalidades):
     m.ct = pyo.Expression(expr=sum(m.gt[i, t] * m.cvu[i] for i in m.ute for t in m.T))
     m.cdef = pyo.Expression(expr=penalidades["DEFICIT"] * sum(m.df[s, t] for s in m.real for t in m.T))
     m.pen_vert = pyo.Expression(expr=penalidades["VERTIMENTO"] * sum(m.s[i, t] for i in m.uhe for t in m.T))
+    m.pen_turb = pyo.Expression(expr=penalidades.get("TURBINAMENTO", 0) * pyo.quicksum(m.u.values()))
+    m.pen_vert_turbina = pyo.Expression(expr=0)
+    if hasattr(m, "vert_turbina"):
+        preco = penalidades.get("VERTIMENTO_TURBINA", 0.05)
+        if not isfinite(preco) or preco <= 0:
+            raise ValueError("VERTIMENTO_TURBINA deve ser positivo no modo por cortes")
+        m.pen_vert_turbina.set_value(preco * pyo.quicksum(m.vert_turbina.values()))
+    m.pen_desvio = pyo.Expression(expr=penalidades.get("DESVIO", 0) * pyo.quicksum(
+        m.dv[i, t] for i in m.conj_uhe_desv for t in m.T))
+    m.pen_interc = pyo.Expression(expr=penalidades.get("INTERCAMBIO", 0) * pyo.quicksum(m.itc.values()))
+    preco_corte = penalidades.get("CORTE_RENOVAVEL", 0)
+    m.pen_corte = pyo.Expression(expr=0)
+    if preco_corte:
+        # Epígrafo horário: uma oferta relaxada nunca gera crédito por corte negativo.
+        ofertas = [(s, f, t) for s, f, t in m.oferta_renovavel
+                   if f in m.unsi_cut and m.gen_ren_max[s, f, t] > 0]
+        pequenas = {k: fator_limite_pequeno(m.gen_ren_max[k]) for k in ofertas
+                    if m.gen_ren_max[k] < LIMIAR_LIMITE_HIGHS}
+        m.corte_renovavel = pyo.Var(ofertas, domain=pyo.NonNegativeReals,
+                                    bounds=lambda m, *k: (0, None if k in pequenas else m.gen_ren_max[k]))
+        # Para ofertas pequenas, representar o mesmo teto em uma linha escalada.
+        m.teto_corte = pyo.Constraint(list(pequenas), rule=lambda m, *k:
+            pequenas[k] * m.corte_renovavel[k] <= pequenas[k] * m.gen_ren_max[k])
+        m.medicao_corte = pyo.Constraint(ofertas, rule=lambda m, *k:
+            pequenas.get(k, 1) * (m.corte_renovavel[k] + m.ren[k]) >= pequenas.get(k, 1) * m.gen_ren_max[k])
+        m.pen_corte.set_value(preco_corte * pyo.quicksum(m.corte_renovavel.values()))
     m.pen_slack = pyo.Expression(expr=0)
     m.pen_fisica = pyo.Expression(expr=0)
     # A função objetivo é expressa em milhares de reais (1000 $).
-    m.obj = pyo.Objective(expr=(m.ct + m.cdef + m.fcf + m.pen_vert + m.pen_slack + m.pen_fisica) / 1000,
+    m.obj = pyo.Objective(expr=(m.ct + m.cdef + m.fcf + m.pen_vert + m.pen_turb + m.pen_desvio
+                                + m.pen_vert_turbina + m.pen_interc + m.pen_corte + m.pen_slack + m.pen_fisica) / 1000,
                           sense=pyo.minimize)
     return model

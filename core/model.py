@@ -16,6 +16,11 @@ def build(sist):
     if config["PROD_HIDR"] not in ("CONSTANTE", "FPHA"):
         raise ValueError(f"PROD_HIDR={config['PROD_HIDR']!r} inválido. Use CONSTANTE ou FPHA.")
     model = pyo.ConcreteModel()
+    model.engolimento_por_cortes = config.get("ENGOLIMENTO_POR_CORTES_FPHA", False)
+    if type(model.engolimento_por_cortes) is not bool:
+        raise ValueError("ENGOLIMENTO_POR_CORTES_FPHA deve ser true ou false.")
+    if model.engolimento_por_cortes and (config["PROD_HIDR"] != "FPHA" or not config.get("HABILITA_ENGOLIMENTO_MAXIMO")):
+        raise ValueError("ENGOLIMENTO_POR_CORTES_FPHA requer PROD_HIDR=FPHA e HABILITA_ENGOLIMENTO_MAXIMO=true.")
     create_sets(model, sist)
     create_params(model, sist)
     create_var(model, sist)

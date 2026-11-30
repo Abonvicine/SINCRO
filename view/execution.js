@@ -2,7 +2,7 @@
 
 const caseViews = {
   execucao: "Resumo da execução", cascata: "Esquemático das usinas", custos: "Custos térmicos",
-  fpha: "Produção hidráulica · FPHA", objetivo: "Função objetivo",
+  fpha: "Produção hidráulica · FPHA", agua: "Valor da água", curvaOferta: "Oferta e demanda", objetivo: "Função objetivo",
   ocorrencias: "Inviabilidades", arquivos: "Arquivos do caso", usinas: "Cadastro de usinas"
 };
 const mixFields = [
@@ -13,6 +13,7 @@ const mixFields = [
 ];
 const stages = {fisicas:"Físicas com folgas",eletricas:"Inclusão das elétricas",hidraulicas:"Inclusão das hidráulicas",pl_inicial_fisico:"PL inicial com restrições físicas",pl_inicial:"PL inicial sem restrições",sem_folgas:"Despacho sem folgas",com_folgas:"Restrições com folgas",diagnostico_balancos:"Diagnóstico dos balanços",minimo_folgas_fisicas:"Mínimo de folgas físicas"};
 const outcomes = {optimal:"Ótimo",infeasible:"Inviável",unbounded:"Ilimitado",maxTimeLimit:"Limite de tempo",crossover_nao_executado:"Crossover não executado"};
+stages.completo_com_folgas="PL completo com folgas";
 
 function section(title) {
   const box=node("section",null,"panel");
@@ -81,7 +82,15 @@ async function showCase(key,token){
     select.add(new Option("Principal · "+selected.A.name,"A"));select.add(new Option("Referência · "+selected.B.name,"B"));
     select.value=caseSide;select.onchange=()=>{caseSide=select.value;changeReport();};host.append(select);
   }
-  if(key==="fpha" || key==="objetivo"){
+  if(key==="curvaOferta"){
+    $("caseHeading").textContent=s.name;
+    await mostrarOferta(s,host,token);
+    if(token!==generation)return;
+  }else if(key==="agua"){
+    $("caseHeading").textContent=s.name;
+    await showWaterValue(s,host,token);
+    if(token!==generation)return;
+  }else if(key==="fpha" || key==="objetivo"){
     $("caseHeading").textContent=s.name;
     if(key==="fpha")await showFpha(s,host,token);
     else await showObjective(s,host,token);
@@ -102,6 +111,61 @@ async function showCase(key,token){
     if(key==="arquivos")filesView(host,s,info);
   }
   $("status").textContent="";
+}
+async function showWaterValue(study, host, token){
+  const file=fileInfo(study,"valor_agua.xlsx");
+  const panel=section("Armazenamento no fim do horizonte");
+  host.append(panel);
+  if(!file){
+    panel.append(node("p","valor_agua.xlsx ausente neste estudo. O despacho gera o relatório quando a meta de volume final está habilitada."));
+    return;
+  }
+  let inicio=study.inicio;
+  const log=fileInfo(study,"inviab.log")?.file;
+  if(log){
+    try{
+      const firstLine=(await log.slice(0,8192).text()).split("\n",1)[0];
+      const event=JSON.parse(firstLine);
+      if(event.evento==="inicio")inicio=event.inicio;
+    }catch{/* Um log opcional incompleto não impede a leitura da planilha. */}
+  }
+  if(token!==generation)return;
+  if(file.modified<Date.parse(inicio)){
+    panel.append(node("p","Esta planilha é anterior à última execução registrada para o estudo."));
+  }
+  const response=await fetch("/api/relatorio/agua",file.file?{method:"POST",body:file.file}:{});
+  if(!response.ok)throw Error(await response.text());
+  const [header=[],...rows]=await response.json();
+  if(token!==generation)return;
+  if(!rows.length){panel.append(node("p","A planilha não contém resultados por UHE."));return;}
+  const fields=["uhe","volume_final","volume_meta","dual_meta","valor_agua"];
+  const indices=fields.map(f=>header.indexOf(f));
+  if(indices.includes(-1))throw Error("Cabeçalho incompatível em valor_agua.xlsx.");
+  const unitIndex=header.indexOf("unidade_marginal");
+  const units=new Set(rows.map(row=>row[unitIndex]));
+  const unit=units.size===1 && rows[0][unitIndex];
+  panel.append(node("p","O valor da água é o oposto do dual da meta final. A meta usa o volume útil acima do mínimo da usina."));
+  if(!unit)panel.append(node("p","A unidade monetária não está identificada de forma uniforme na planilha. Os valores são exibidos como gravados."));
+  const filters=node("div",null,"filters"), label=node("label","Buscar UHE"), search=node("input");
+  search.type="search";search.placeholder="Código ou nome";
+  label.append(search);filters.append(label);
+  const results=node("div");
+  panel.append(filters,results);
+  const headings=["UHE","Volume final total (hm³)","Meta de volume útil (hm³)",
+    unit?"Dual da meta ("+unit+")":"Dual da meta",unit?"Valor da água ("+unit+")":"Valor da água"];
+  const precision=new Intl.NumberFormat("pt-BR",{maximumSignificantDigits:9});
+  const normalize=s=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+  function render(){
+    const query=normalize(search.value.trim()), matches=[];
+    for(const row of rows){
+      const name=plantLabel("UHE",row[indices[0]]);
+      if(normalize(name).includes(query)){
+        matches.push([name,...indices.slice(1).map(i=>row[i]==null?"—":precision.format(row[i]))]);
+      }
+    }
+    results.replaceChildren(matches.length?table(headings,matches):node("p","Nenhuma UHE encontrada."));
+  }
+  search.oninput=render;render();
 }
 function solverOutput(stage){
   const starts=/^(?:Running HiGHS\b|LP (?:\S+ )?has \d+ rows\b)/gm;
@@ -124,7 +188,8 @@ function summaryView(host,{start,summary,error,events,highs}){
   const last=(regex)=>[...highs.matchAll(regex)].at(-1)?.[1];
   const latestStage=highs.split(/^=== .* ===\s*$/m).at(-1);
   const end=summary?.termino || latestStage.match(/^Término:\s*(\S+)/mi)?.[1];
-  const state=error?"Erro":(summary?.etapa ?? summary?.tentativa)==="com_folgas" && end==="optimal"?"Ótimo com folgas":outcomes[end] || end || "Sem término registrado";
+  const comFolgas=summary?.com_folgas ?? ((summary?.etapa ?? summary?.tentativa)==="com_folgas");
+  const state=error?"Erro":comFolgas && end==="optimal"?"Ótimo com folgas":outcomes[end] || end || "Sem término registrado";
   const objective=last(/^Objetivo \(mil R\$\):\s*([\d.e+-]+)/gmi);
   const attempts=events.filter(e=>e.evento==="etapa" || e.evento==="tentativa");
   const finalStage=summary?.etapa ?? summary?.tentativa;
@@ -136,7 +201,7 @@ function summaryView(host,{start,summary,error,events,highs}){
   const details=section(start?.estudo || "Dados da execução");
   const horizon=highs.match(/Horizonte:\s*([^\r\n]+)/)?.[1];
   details.append(table(["Parâmetro","Valor"],[["Solver",highs.match(/Solver:\s*(\S+)/)?.[1]],["Gap de convergência configurado",gap],["Modo",start?.modo],
-    ["Início",start?.inicio && new Date(start.inicio).toLocaleString("pt-BR")],["Horizonte",horizon],
+    ["Sequência",start?.sequencia],["Início",start?.inicio && new Date(start.inicio).toLocaleString("pt-BR")],["Horizonte",horizon],
     ...events.filter(e=>e.evento==="custo_folgas_fisicas").map(e=>["Custo das folgas físicas (R$)",number(e.valor_rs)]),
     ...events.filter(e=>e.evento==="minimo_folgas_fisicas").map(e=>["Índice mínimo de folgas físicas",number(e.valor)])]));
   if(error)details.append(node("p",error.mensagem));
@@ -218,13 +283,9 @@ function filesView(host,s,info){
     const token=++sequence;
     preview.hidden=false;preview.querySelector("h2").textContent=f.name;body.textContent="Lendo…";
     try{
-      const sheet={"valor_agua.xlsx":"agua","uhe_modif.xlsx":"cadastro"}[f.name.toLowerCase()];
-      if(sheet){
-        const r=await fetch("/api/relatorio/"+sheet,f.file?{method:"POST",body:f.file}:{});
+      if(f.name.toLowerCase()==="uhe_modif.xlsx"){
+        const r=await fetch("/api/relatorio/cadastro",f.file?{method:"POST",body:f.file}:{});
         if(!r.ok)throw Error(await r.text());const [header,...rows]=await r.json();
-        if(sheet==="agua" && header?.includes("uhe")){
-          const i=header.indexOf("uhe");rows.forEach(r=>{r[i]=plantLabel("UHE",r[i]);});
-        }
         if(token===sequence)body.replaceChildren(table(header||[],rows));
       }else{
         const raw=await fileText(s,f.name);if(token===sequence)body.replaceChildren(node("pre",raw));
@@ -236,8 +297,8 @@ function filesView(host,s,info){
   const rows=s.inventory.map(f=>{
     const actions=node("div",null,"actions"),link=node("a","Baixar");link.download=f.name;
     if(f.file){link.href="#";link.onclick=e=>{e.preventDefault();const url=URL.createObjectURL(f.file),a=node("a");a.href=url;a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);};}else link.href=fileURL(f);
-    const reportKey=Object.keys(reports).find(k=>reports[k][1]===f.name.toLowerCase());
-    if(reportKey||["valor_agua.xlsx","uhe_modif.xlsx"].includes(f.name.toLowerCase())||(/\.(txt|log)$/i.test(f.name)&&f.size<=8*1024**2)){
+    const reportKey=f.name.toLowerCase()==="valor_agua.xlsx"?"agua":Object.keys(reports).find(k=>reports[k][1]===f.name.toLowerCase());
+    if(reportKey||f.name.toLowerCase()==="uhe_modif.xlsx"||(/\.(txt|log)$/i.test(f.name)&&f.size<=8*1024**2)){
       const btn=node("button","Ver");btn.onclick=()=>{if(reportKey){report=reportKey;changeReport();}else inspect(f);};actions.append(btn);
     }
     actions.append(link);
@@ -356,7 +417,11 @@ async function showObjective(s,host,token){
       folgas_fisicas:info.events.filter(e=>e.evento==="custo_folgas_fisicas").at(-1)?.valor_rs};
   }
   if(token!==generation)return;
-  const pen=exact?amounts.vertimento+amounts.folgas_operativas+amounts.folgas_fisicas:null;
+  const penalidades=[["Vertimento","vertimento"],["Turbinamento","turbinamento"],
+    ["Vertimento pela turbina (equivalente)","vertimento_turbina"],["Desvios","desvio"],
+    ["Intercâmbios","intercambio"],["Corte renovável","corte_renovavel"],
+    ["Folgas das restrições operativas","folgas_operativas"],["Folgas físicas","folgas_fisicas"]];
+  const pen=exact?penalidades.reduce((s,[,k])=>s+(amounts[k]??0),0):null;
   const money=v=>v==null?"—":number(v/1000);
   const percent=new Intl.NumberFormat("pt-BR",{style:"percent",maximumFractionDigits:4});
   const share=v=>v==null||!amounts.total?"—":percent.format(v/amounts.total);
@@ -369,8 +434,7 @@ async function showObjective(s,host,token){
     money(amounts.total-parts.reduce((sum,[,v])=>sum+v,0))+" mil R$."));
   else panel.append(node("p","Esta execução não registrou a decomposição completa. Os traços indicam valores indisponíveis."));
   const detail=section("Detalhamento das penalidades");
-  detail.append(table(["Origem","Valor (mil R$)"],[["Vertimento",money(amounts.vertimento)],
-    ["Folgas das restrições operativas",money(amounts.folgas_operativas)],["Folgas físicas",money(amounts.folgas_fisicas)]]));
+  detail.append(table(["Origem","Valor (mil R$)"],penalidades.map(([nome,k])=>[nome,money(amounts[k])])));
   host.append(panel,detail);
 }
 

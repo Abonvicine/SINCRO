@@ -16,7 +16,13 @@ O status `infeasible` indica que o solver comprovou inviabilidade. Limite de tem
 
 ### Sequência de execução
 
-Para usar a GPU NVIDIA nas quatro etapas, configure `"METODO_LP": "gpu_nvidia"` e
+`SEQUENCIA_EXECUCAO` aceita `SEQUENCIAL` (padrão, inclusive para configurações antigas) e `DIRETO`.
+
+**DIRETO** começa pelo PL completo, com todas as restrições habilitadas para o caso e todas as folgas físicas e operativas penalizadas. Com `HABILITA_FOLGAS_ULTIMO_PL=true`, esse ótimo segue diretamente para os relatórios. Com `false` (padrão), há um segundo PL. No ótimo, o despacho mede a violação líquida de cada linha, com tolerância de 1e-7. Na transferência de uma desigualdade violada para o segundo PL, o novo limite inferior é arredondado para baixo e o superior para cima, a sete casas decimais na unidade da linha antes do escalonamento de diagnóstico. O lado satisfeito conserva o limite original. Uma igualdade violada passa a admitir o intervalo entre o limite original e o ajustado. Nos balanços de água e energia, os relatórios finais mostram o desvio utilizado na solução do segundo PL.
+
+Quando executado, o segundo PL remove todas as folgas de relaxação. As definições de custo e seus auxiliares continuam ativos. Os coeficientes e limites de engolimento usados no primeiro PL são mantidos, para que a única mudança física entre as fases seja a incorporação dos desvios medidos.
+
+Para usar a GPU NVIDIA em qualquer sequência, configure `"METODO_LP": "gpu_nvidia"` e
 `"SOLVER": "appsi_highs"` em `config.json`. O padrão do estudo continua sendo
 `hipo`. No modo NVIDIA, a interface envia `solver=hipdlp` e aplica
 `GAP_CONVERGENCIA` à tolerância de otimalidade do PDLP. O presolve e a montagem
@@ -31,16 +37,16 @@ que informe CPU encerra o modo NVIDIA nessa verificação.
 [Compilação CUDA do HiGHS](https://ergo-code.github.io/HiGHS/stable/installation/#Building-HiGHS-with-NVidia-GPU-support) ·
 [Aceleração por GPU](https://ergo-code.github.io/HiGHS/dev/guide/gpu/)
 
-Cada etapa resolve um PL. A partir da segunda, o solver recebe os valores primais do ótimo anterior.
+**SEQUENCIAL** executa as três primeiras etapas e, quando o caso exige uma solução final sem folgas, também a quarta. A partir da segunda, o solver recebe os valores primais do ótimo anterior.
 
 1. Balanços físicos de água e energia, produção, evaporação, volumes e capacidades máximas, com folgas penalizadas.
 2. Inclusão das restrições RE e dos mínimos de geração térmica e renovável.
 3. Inclusão das restrições RH, do mínimo de bombeamento, da meta de armazenamento e dos cortes de custo futuro habilitados.
 4. Resolução com os ajustes identificados no terceiro ótimo. Cada desigualdade conserva o lado satisfeito. Cada igualdade violada recebe um deslocamento pelo desvio líquido. A tolerância é de 1e-7 na unidade original da linha.
 
-Em `config.json`, `HABILITA_FOLGAS_ULTIMO_PL` controla a quarta etapa. Com `false` (padrão), o modelo remove as folgas. Com `true`, mantém as folgas físicas e operativas e seus custos originais. A quarta etapa recebe o engolimento atualizado em ambos os modos. As penalidades finais incidem sobre os desvios adicionais em relação aos limites já ajustados.
+Com `HABILITA_FOLGAS_ULTIMO_PL=true`, os relatórios usam o despacho, os duais e o custo integral das folgas do terceiro ótimo. Os limites permanecem nos valores usados nesse PL. Com `false`, o modelo executa a quarta etapa com os limites ajustados e as folgas removidas.
 
-O estudo usa HiPO com `run_crossover=choose`. O HiGHS decide se executa o crossover. As linhas da FPHA e as restrições RE e RH são reescaladas por potências de dois quando os coeficientes permitem. Os ajustes e custos das folgas são medidos nas unidades originais. Uma etapa sem ótimo encerra a execução e registra o motivo. Os relatórios de despacho são gerados após o ótimo da quarta etapa.
+Quando a escala nativa do objetivo é ampliada, o despacho ativa o crossover do HiPO para refinar a solução e seus duais. Nas demais etapas, o HiGHS decide se executa o crossover. As linhas da FPHA e as restrições RE e RH são reescaladas por potências de dois quando os coeficientes permitem. Os ajustes e custos das folgas são medidos nas unidades originais. Uma etapa sem ótimo encerra a execução e registra o motivo. Os relatórios de despacho são gerados após o ótimo da última etapa da sequência escolhida.
 
 `GAP_CONVERGENCIA` configura as tolerâncias de otimalidade do HiGHS. O estudo usa 0,001.
 
@@ -57,11 +63,17 @@ O estudo usa HiPO com `run_crossover=choose`. O HiGHS decide se executa o crosso
 
 ## Engolimento máximo por hora
 
+Com `PROD_HIDR="FPHA"`, `HABILITA_ENGOLIMENTO_MAXIMO=true` e `ENGOLIMENTO_POR_CORTES_FPHA=true`, os grupos com grade FPHA usam a envoltória de produção, sem impor nem recalcular um máximo operativo de vazão por máquina. A vazão efetiva continua sendo o limite fixo para os grupos fora da grade. O valor padrão da nova opção é `false`.
+
+No modo por cortes, cada máquina tem potência de referência `P_ref = min(POTEF, PROD_ESP × HEF × QEF)` em MW. HEF é a queda efetiva líquida de cadastro. O novo hiperplano horizontal limita a geração total à soma das potências de referência das máquinas instaladas. Um teto por grupo preserva a distribuição das máquinas em usinas com mais de um grupo. Os demais cortes continuam limitando a produção em função de volume e vazões.
+
+Por grupo e hora, a vazão excedente equivalente é `max(0, Q_grupo − G_grupo × QEF / P_ref)`, em m³/s. No ponto efetivo ela é zero; no patamar de potência de referência, cada m³/s adicional é integralmente penalizado. Fora da queda de referência, o indicador também reflete diferenças de produtividade. A vazão continua integralmente no balanço hídrico como turbinamento. O preço adicional `VERTIMENTO_TURBINA` está em R$/((m³/s)·h). O relatório hidráulico soma a vazão excedente dos grupos por UHE e a composição do objetivo registra o custo em reais.
+
 Ative `HABILITA_ENGOLIMENTO_MAXIMO` para aplicar o cálculo da seção 9.16 do Manual DESSEM 22. O primeiro despacho usa o volume inicial. Os seguintes usam a média dos volumes de início e fim de cada hora. A queda considera o polinômio cota–volume, a cota do canal de fuga e as perdas hidráulicas habilitadas. O cálculo usa as quantidades de máquinas do cadastro vigente durante todo o horizonte.
 
 Para cada grupo ativo, o limite hidráulico de uma máquina é `QEF × (queda líquida / HEF média)^FATOR_ENG`, com a HEF ponderada pelo número de máquinas da usina. O limite do gerador é `POTEF / (PROD_ESP × queda líquida)`. Aplica-se o menor dos dois e zera-se o limite em queda não positiva. Essa conversão de potência usa a queda da iteração, inclusive quando o despacho usa produção constante.
 
-Compare `qtur` com `qmax_eng` em `hidro.xlsx`. Ambos estão em m³/s e o segundo soma os limites efetivamente aplicados às máquinas. Depois dos três primeiros ótimos, os limites são recalculados a partir da solução e atualizados para o PL seguinte quando o desvio por UHE/hora supera 0,1 m³/s. O log registra o maior desvio e o número de limites atualizados. O quarto PL recebe tanto os ajustes medidos no terceiro quanto os novos limites de engolimento. A mudança dos limites pode afetar a viabilidade final.
+Compare `qtur` com `qmax_eng` em `hidro.xlsx`. Ambos estão em m³/s e o segundo soma os limites efetivamente aplicados às máquinas. Entre etapas do modo sequencial, os limites são recalculados a partir da solução e atualizados para o PL seguinte quando o desvio por UHE/hora supera 0,1 m³/s. O log registra o maior desvio e o número de limites atualizados. Quando executado, o quarto PL recebe tanto os ajustes medidos no terceiro quanto os novos limites de engolimento. A mudança dos limites pode afetar a viabilidade final.
 
 ## Polinômios de jusante
 
@@ -94,6 +106,12 @@ Os cortes ficam em `sistema/cortes_fpha.json`. Com `REUTILIZAR_CORTES_FPHA = tru
 **Engolimento e conferência.** Quando os cortes e as curvas de jusante estão ativos, o despacho atualiza separadamente as aproximações locais dos limites de turbina e gerador em função da vazão de canal e do volume médio. Após cada solução, compara o limite aplicado ao limite hidráulico exato e mantém a tolerância de 0,1 m³/s por UHE/hora. Em `hidro.xlsx`, `fpha_envoltoria_mw` é o menor dos cortes no ponto despachado e `fph_exata_mw` reavalia a hidráulica com os volumes e vazões da solução. `desvio_envoltoria_mw` mede o erro da aproximação. `desvio_geracao_fpha_mw` inclui também o efeito de operar abaixo dos cortes e dos limites de potência. Valores positivos indicam superestimativa em relação à FPH exata.
 
 ## Como interpretar o diagnóstico físico
+
+O SIRIUS usa um fator monetário fixo de 1.000 R$ por unidade de custo do PL. A FCF já entra em mil R$ com coeficiente unitário no objetivo. O CMO é exportado em R$/MWh e o dual da meta final em R$/hm³. Os duais exportados incorporam o multiplicador da linha para representar a variação de custo na unidade física original. O valor da água na planilha conserva a convenção de sinal oposta ao dual da meta.
+
+O capítulo [LP Layout and Scaling, §§2.1–2.3](https://github.com/ons-ccee-epe/novomodelo-docs/blob/c7ab3c08eb758c8d93c7aba7ef7b8c1d2801032e/src/content/docs/math/lp-layout-and-scaling.md) descreve uma passagem global de escala geométrica por colunas e depois por linhas. O SIRIUS usa escalonamento seletivo de linhas, cortes e colunas de folga. No despacho das primeiras 12 horas de janeiro de 2026, o último PL apresentou coeficientes não nulos em módulo entre 1,0052 × 10⁻⁵ e 1.263,19. Em uma cópia numérica dessa matriz, a passagem geométrica adicional produziu extremos de 0,002584 e 386,95. Essa comparação mede a dispersão dos coeficientes. O efeito sobre o tempo de solução exige resolver também a formulação alternativa.
+
+Na matriz das restrições, o despacho soma as contribuições da mesma variável e zera o coeficiente quando seu módulo, na escala da linha, é estritamente menor que `1e-5`. O teste também vale para as secantes de engolimento recalculadas entre etapas. A transferência de desvios usa a linha já arredondada, em unidades físicas. O limiar se aplica aos multiplicadores das variáveis na matriz. Nas linhas de despacho, limites líquidos não nulos abaixo de `1e-4` motivam a multiplicação de toda a linha por uma potência de dois, limitada para controlar os maiores coeficientes. Ofertas renováveis pequenas usam o mesmo tratamento no teto e na medição do corte. O adaptador HiGHS escolhe a escala monetária a cada PL pelos custos não nulos, respeitando o maior custo. Os resultados são reconvertidos às unidades originais.
 
 As restrições RH e RE usam seu `CUSTO_FOLGA`. Para limites operativos sem custo individual, o valor vem de `FOLGA_OPERATIVA` em `sistema/penalidades.yaml`. A penalidade física multiplica o maior custo entre déficit, folga operativa padrão e custos individuais ativos (com piso de R$ 1) por `FATOR_FOLGA_FISICA`. Ela se aplica aos balanços, à evaporação, aos limites de volume e meta final, ao engolimento e a todas as linhas da FPHA, incluindo potência instalada. Desvios de armazenamento em hm³ são divididos por 0,0036 para obter o equivalente em m³/s durante uma hora. Para os cortes de custo futuro, a penalidade é o desvio em reais multiplicado pelo fator, revertendo a escala numérica de cada corte. Os domínios das variáveis, os limites numéricos de cadastro do modelo e a ausência de equipamentos ou fontes desabilitadas continuam definindo o espaço de decisão.
 

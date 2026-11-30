@@ -22,9 +22,9 @@ from terminal import campo, mensagem
 
 ROOT = Path(__file__).resolve().parent
 REPORTS = {
-    "balanco": ("balanco_submercado.xlsx", "submercado", ("demanda", "gh", "gt", "ren", "deficit", "curtail", "interc_net", "demanda_liq", "folga_energia_adicionada", "folga_energia_retirada")),
+    "balanco": ("balanco_submercado.xlsx", "submercado", ("demanda", "gh", "gt", "ren", "deficit", "curtail", "interc_net", "demanda_liq", "consumo_bombas", "folga_energia_adicionada", "folga_energia_retirada", "cmo")),
     "cmo": ("cmo.xlsx", "submercado", ("cmo",)),
-    "hidro": ("hidro.xlsx", "uhe", ("ghidro", "volume", "qtur", "qvert", "qinc", "qmont", "qdesv", "qbomb", "quso", "qevap", "qevap_calculada", "folga_evaporacao", "folga_agua_adicionada", "folga_agua_retirada")),
+    "hidro": ("hidro.xlsx", "uhe", ("ghidro", "volume", "qtur", "qvert", "qinc", "qmont", "qdesv", "qbomb", "quso", "qevap", "qevap_calculada", "folga_evaporacao", "folga_agua_adicionada", "folga_agua_retirada", "qmax_eng", "fph_exata_mw", "produtibilidade_mw_por_m3s", "capacidade_hidro_mw", "agua_oportunidade_rs_hm3", "vert_turbina_m3s")),
     "termicas": ("termicas.xlsx", "ute", ("geracao", "disponibilidade", "inflexibilidade", "cvu")),
     "intercambio": ("intercambio.xlsx", "fluxo", ("valor",)),
     "fpha": ("hidro.xlsx", "uhe", ("fph_exata_mw", "fpha_envoltoria_mw", "ghidro", "desvio_envoltoria_mw",
@@ -33,6 +33,7 @@ REPORTS = {
 STATIC = {"/": ("index.html", "text/html"), "/view.css": ("view.css", "text/css"),
           "/view.js": ("view.js", "text/javascript"),
           "/execution.js": ("execution.js", "text/javascript"),
+          "/oferta.js": ("oferta.js", "text/javascript"),
           "/cascata.js": ("cascata.js", "text/javascript"),
           "/sincro.svg": ("sincro.svg", "image/svg+xml"),
           "/favicon.png": ("favicon.png", "image/png")}
@@ -41,11 +42,14 @@ INPUTS = {
     "carga": "Dados de Entrada/demanda.xlsx", "oferta": "Dados de Entrada/renovaveis.xlsx",
     "afluencia": "Dados de Entrada/vazoes.xlsx", "historico": "Dados de Entrada/defluencias.xlsx",
     "UHE": "sistema/cadastro_uhe.yaml", "UTE": "sistema/cadastro_ute.yaml",
+    "submercados-termicas": "sistema/cadastro_ute.yaml",
 }
 
 
 @lru_cache(maxsize=6)
 def input_data(key, path, modified, size):
+    if key == "submercados-termicas":
+        return json.dumps({cod: dados["SUB"] for cod, dados in ler_cadastro(path).items()}).encode()
     if key in ("UHE", "UTE"):
         nomes = {cod: dados["NOME"].strip() for cod, dados in ler_cadastro(path).items()}
         return json.dumps(nomes).encode()
@@ -110,6 +114,11 @@ def read_series(source, report):
         if report == "fpha" and "fpha_envoltoria_mw" not in header:
             return {"columns": [], "groups": {}}
         columns = [key for key in metrics if key in header]
+        if report == "hidro":
+            columns.extend(k for k in header if isinstance(k, str) and k.startswith(("geracao_sub_", "capacidade_sub_")))
+        com_regiao = report in ("hidro", "termicas") and "submercado" in header
+        regioes = {}
+        indice_regiao = header.index("submercado") if com_regiao else None
         if entity not in header or "hora" not in header or not columns:
             raise ValueError("A planilha não contém o cabeçalho esperado para este relatório.")
         group_index, time_index = header.index(entity), header.index("hora")
@@ -128,6 +137,8 @@ def read_series(source, report):
             if any(v is not None and (not isinstance(v, (int, float)) or not isfinite(v)) for v in values):
                 raise ValueError(f"Valor não numérico na linha {line}.")
             series = groups.setdefault(str(row[group_index]), {})
+            if com_regiao and row[indice_regiao] is not None:
+                regioes[str(row[group_index])] = str(row[indice_regiao])
             stamp = when.isoformat(timespec="seconds")
             if stamp in series:
                 raise ValueError(f"Hora duplicada para a mesma entidade na linha {line}.")
@@ -140,7 +151,7 @@ def read_series(source, report):
                 for values in series.values():
                     values.append(values[g] * values[c] if None not in (values[g], values[c]) else None)
             columns.append("custo_horario")
-        return {"columns": columns, "groups": groups}
+        return {"columns": columns, "groups": groups, **({"submercados": regioes} if com_regiao else {})}
     finally:
         book.close()
 
@@ -222,7 +233,15 @@ class Handler(BaseHTTPRequestHandler):
             for name, path in case_files(self.server.outputs).items():
                 stat = path.stat()
                 files.append({"name": name, "size": stat.st_size, "modified": stat.st_mtime * 1000})
-            self.reply(200, "application/json", json.dumps({"name": self.server.outputs.name, "reports": available, "files": files}).encode())
+            inicio = None
+            try:
+                with (self.server.outputs / "inviab.log").open(encoding="utf-8") as log:
+                    evento = json.loads(log.readline(8192))
+                    if isinstance(evento, dict) and evento.get("evento") == "inicio":
+                        inicio = evento.get("inicio")
+            except (OSError, ValueError):
+                pass
+            self.reply(200, "application/json", json.dumps({"name": self.server.outputs.name, "reports": available, "files": files, "inicio": inicio}).encode())
         elif route.startswith("/api/arquivo/"):
             name = unquote(route.removeprefix("/api/arquivo/"))
             path = case_files(self.server.outputs).get(name)

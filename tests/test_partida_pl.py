@@ -77,6 +77,26 @@ class PartidaPLTest(unittest.TestCase):
             self.assertEqual(_solucionar(solver, m, "hipo", log), "unknown")
             resolver.assert_called_once_with(m)
 
+    def test_unknown_nativo_reavalia_mesmo_pl_com_simplex(self):
+        m = pyo.ConcreteModel()
+        m.x = pyo.Var(bounds=(2, 5))
+        m.obj = pyo.Objective(expr=m.x)
+        solver = HighsDespacho()
+        log = io.StringIO()
+        status_real = highspy.Highs.getModelStatus
+
+        def simular_unknown(nativo):
+            if solver.highs_options["solver"] == "hipo":
+                return highspy.HighsModelStatus.kUnknown
+            return status_real(nativo)
+
+        with patch.object(highspy.Highs, "getModelStatus", simular_unknown):
+            self.assertEqual(_solucionar(solver, m, "hipo", log), "optimal")
+        self.assertEqual(m.metodo_ultimo_pl, "simplex")
+        self.assertEqual(m.x.value, 2)
+        self.assertIn("kUnknown", log.getvalue())
+        self.assertIn("kOptimal", log.getvalue())
+
     def test_transfere_ultimo_otimo_entre_etapas_e_apos_inviabilidade(self):
         m = pyo.ConcreteModel()
         m.x = pyo.Var(domain=pyo.NonNegativeReals)

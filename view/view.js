@@ -7,6 +7,10 @@ const reports = {
   intercambio: ["Intercâmbios", "intercambio.xlsx", "Fluxo"]
 };
 const metrics = {
+  vert_turbina_m3s:["Vertimento equivalente pela turbina","m³/s"],
+  consumo_bombas:["Consumo de bombeamento","MW"], qmax_eng:["Engolimento máximo","m³/s"],
+  fph_exata_mw:["Produção hidráulica exata","MW"], produtibilidade_mw_por_m3s:["Produtibilidade","MW/(m³/s)"],
+  capacidade_hidro_mw:["Capacidade hidráulica estimada","MW"], agua_oportunidade_rs_hm3:["Custo de oportunidade da água","R$/hm³"],
   carga:["Demanda prevista","MW"], afluencia:["Vazão incremental","m³/s"], historico:["Defluência histórica","m³/s"],
   custo_horario:["Custo variável horário","R$"],
   qevap_calculada:["Evaporação calculada antes da folga","m³/s"], folga_evaporacao:["Ajuste de evaporação","m³/s"],
@@ -26,7 +30,7 @@ const $ = id => document.getElementById(id);
 const fmt = new Intl.NumberFormat("pt-BR", {maximumFractionDigits:2});
 const number = x => x == null ? "—" : fmt.format(x);
 const dateText = t => t.slice(8,10)+"/"+t.slice(5,7)+"/"+t.slice(0,4)+" "+t.slice(11,16);
-const markets = {1:"Sudeste",2:"Sul",3:"Nordeste",4:"Norte",50:"ANDE"};
+const markets = {1:"Sudeste",2:"Sul",3:"Nordeste",4:"Norte",11:"FC",12:"IV",50:"ANDE"};
 const selected = {A:null, B:null};
 const inputs = {
   carga:["Demanda prevista","demanda.xlsx","Submercado"],
@@ -48,7 +52,11 @@ const catalogsReady=Promise.all(Object.keys(plants).map(async type=>{
 }));
 function comparing(){return Boolean(selected.B && !inputs[report]);}
 function principal(){return inputs[report]?"Entrada":"Principal";}
-function metricInfo(key){return report==="oferta"?[key,"MW"]:metrics[key];}
+function metricInfo(key){
+  const regional=key.match(/^(geracao|capacidade)_sub_(\d+)$/);
+  if(regional)return [(regional[1]==="geracao"?"Geração":"Capacidade")+" · "+(markets[regional[2]]||regional[2]),"MW"];
+  return report==="oferta"?[key,"MW"]:metrics[key];
+}
 let report = "balanco", dataA, dataB, selectedRows = [], page = 0, generation = 0;
 const pageSize = 12;
 function node(tag, text, cls) {
@@ -84,8 +92,8 @@ function balanceWithTotal(data) {
   const total = {};
   for (const time of times) {
     const rows = markets.map(series => series[time]);
-    total[time] = data.columns.map((_, i) =>
-      rows.every(row => row?.[i] != null) ? rows.reduce((sum, row) => sum + row[i], 0) : null
+    total[time] = data.columns.map((col, i) =>
+      col!=="cmo" && rows.every(row => row?.[i] != null) ? rows.reduce((sum, row) => sum + row[i], 0) : null
     );
   }
   return {...data, groups: {...data.groups, SIN: total}};
@@ -114,7 +122,7 @@ async function changeReport() {
     dataA=report==="balanco" ? balanceWithTotal(a) : a;
     dataB=report==="balanco" ? balanceWithTotal(b) : b;
     if (!a && !b) {options($("metric"),[],String);options($("entity"),[],String);throw Error("Relatório ausente. Escolha uma pasta com "+reports[report][1]+".");}
-    const keys = [...new Set([...(a?.columns||[]),...(b?.columns||[])])];
+    const keys = [...new Set([...(a?.columns||[]),...(b?.columns||[])])].filter(k=>report!=="balanco" || k!=="cmo");
     const entities = [...new Set([...Object.keys(a?.groups||{}),...Object.keys(b?.groups||{})])].sort((x,y)=>x.localeCompare(y,"pt-BR",{numeric:true}));
     if(report==="balanco" && entities.length)entities.unshift("SIN");
     options($("metric"), keys, k=>metricInfo(k)[0]);
@@ -246,12 +254,12 @@ for(const [key,info] of Object.entries(reports)){
   const button=node("button",info[0]);button.dataset.key=key;button.onclick=()=>{report=key;changeReport();};$("reports").append(button);
 }
 for(const [key,label] of Object.entries(caseViews)){
-  const button=node("button",label);button.dataset.key=key;button.onclick=()=>{report=key;changeReport();};$(key==="usinas"?"inputs":"caseNav").append(button);
+  const button=node("button",label);button.dataset.key=key;button.onclick=()=>{report=key;changeReport();};$(key==="usinas"?"inputs":["agua","curvaOferta"].includes(key)?"reports":"caseNav").append(button);
 }
 for(const [key,[label]] of Object.entries(inputs)){
   const button=node("button",label);button.dataset.key=key;button.onclick=()=>{report=key;changeReport();};$("inputs").append(button);
 }
 (async()=>{
-  try{const r=await fetch("/api/estudo");if(!r.ok)throw Error("Falha ao abrir o estudo local.");const info=await r.json();selected.A=study(info.name,info.reports,null,info.files);$("nameA").textContent=info.name;report=info.reports[0] || "execucao";await changeReport();}
+  try{const r=await fetch("/api/estudo");if(!r.ok)throw Error("Falha ao abrir o estudo local.");const info=await r.json();selected.A=study(info.name,info.reports,null,info.files);selected.A.inicio=info.inicio;$("nameA").textContent=info.name;report=info.reports[0] || "execucao";await changeReport();}
   catch(e){$("status").textContent=e.message;}
 })();

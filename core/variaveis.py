@@ -8,15 +8,17 @@ from .jusante import nivel_montante, preparar_jusante
 
 def create_var(model, sist):
     dominio = pyo.NonNegativeReals
-    model.v = pyo.Var(model.uhe, model.T, domain=dominio, bounds=(0, 99999))
+    model.v = pyo.Var(model.uhe, model.T, domain=dominio)
+    # A construção das secantes laterais da FPHA usa os tetos finitos de q_maq e s.
     model.q_maq = pyo.Var(model.uhe, model.len_vec, model.T, domain=dominio,
                           bounds=(0, 99999), dense=False, initialize=0)
     model.s = pyo.Var(model.uhe, model.T, domain=dominio, bounds=(0, 99999))
     model.dv = pyo.Var(model.uhe, model.T, domain=dominio, bounds=(0, 0))
     model.b = pyo.Var(model.uhe, model.T, domain=dominio, bounds=(0, 0))
-    model.gt = pyo.Var(model.ute, model.T, domain=dominio, bounds=(0, 99999))
-    model.itc = pyo.Var(model.flux, model.T, domain=dominio, bounds=(0, 99999))
-    model.df = pyo.Var(model.real, model.T, domain=dominio, bounds=(0, 99999))
+    model.gt = pyo.Var(model.ute, model.T, domain=dominio)
+    model.itc = pyo.Var(model.flux, model.T, domain=dominio,
+                        bounds=lambda m, i, j, t: (0, m.cap_interc[i, j]))
+    model.df = pyo.Var(model.real, model.T, domain=dominio)
 
     def limites_renovaveis(m, sub, fonte, hora):
         if sub not in m.real or not sist["config"]["HABILITA_UNSI"]:
@@ -36,7 +38,7 @@ def create_var(model, sist):
 
     for uhe in model.conj_uhe_desv:
         for hora in model.T:
-            model.dv[uhe, hora].setub(99999)
+            model.dv[uhe, hora].setub(None)
     for uhe in sist["bomb"]:
         for hora in model.T:
             model.b[uhe, hora].setub(None)

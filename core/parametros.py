@@ -58,7 +58,10 @@ def _hidreletricas(m, cadastro, iniciais, aplicar_perdas=True):
     dominio = pyo.NonNegativeReals
     m.volmax = pyo.Param(m.uhe, initialize=coluna("VOLMAX"), domain=dominio)
     m.volmin = pyo.Param(m.uhe, initialize=coluna("VOLMIN"), domain=dominio)
-    m.maq = pyo.Param(m.uhe, m.len_vec, initialize=grupos("MAQ"), domain=pyo.Integers)
+    for uhe in m.uhe:
+        if m.volmax[uhe] < m.volmin[uhe]:
+            raise ValueError(f"UHE {uhe}: volume máximo inferior ao mínimo")
+    m.maq = pyo.Param(m.uhe, m.len_vec, initialize=grupos("MAQ"), domain=pyo.NonNegativeIntegers)
     m.qef = pyo.Param(m.uhe, m.len_vec, initialize=grupos("QEF"), domain=dominio)
     m.hef = pyo.Param(m.uhe, m.len_vec, initialize=grupos("HEF"), domain=dominio)
     m.potef = pyo.Param(m.uhe, m.len_vec, initialize=grupos("POTEF"), domain=dominio)
@@ -109,8 +112,8 @@ def _rede(m, sist, hidros, termicas):
     tempos = {ligacao: 0 for ligacao in m.uhe_tviag}
     for ligacao, horas in sist["tviag"].items():
         origem, destino = ligacao.split(">")
-        tempos[int(origem), int(destino)] = int(horas)
-    m.tviag = pyo.Param(m.uhe_tviag, initialize=tempos, default=0, domain=pyo.Integers)
+        tempos[int(origem), int(destino)] = horas
+    m.tviag = pyo.Param(m.uhe_tviag, initialize=tempos, default=0, domain=pyo.NonNegativeIntegers)
 
 
 def create_params(model, sist):

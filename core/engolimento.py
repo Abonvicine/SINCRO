@@ -3,6 +3,7 @@
 from math import isfinite
 
 import pyomo.environ as pyo
+from .diagnostico import arredondar_linha
 
 from .jusante import cota_canal, cota_operativa, nivel_montante, nivel_reservatorio_jusante, vazao_canal
 from .variaveis import queda_liquida
@@ -126,6 +127,11 @@ def atualizar_limites_locais(m, novos):
                     m.qmax_maq[k] = turb[0]
                     m.limite_eng_local[k] = _limite_linear(turb, passo, delta_q, delta_v)
                     m.limite_ger_local[k] = _limite_linear(ger, passo, delta_q, delta_v)
+                    for nome in ("q_limits", "limite_ger_eng"):
+                        chave = (nome, u, i, t)
+                        if chave in getattr(m, "corpos_eng_originais", ()):
+                            corpo = m.corpos_eng_originais[chave]
+                            m.linhas_eng_arredondadas[chave] = arredondar_linha(corpo, 1)
             m.qref_eng[u, t] = q
 
 

@@ -6,14 +6,46 @@ from unittest.mock import patch
 
 import numpy as np
 import pyomo.environ as pyo
+from pyomo.contrib.appsi.solvers import Highs
 
 import read_data
 import utils
 from core.variaveis import _producao
-from core.fpha import envoltoria, obter_cortes
+from core.fpha import criar_fpha, envoltoria, obter_cortes, potencia_efetiva
 
 
 class TestFPHA(unittest.TestCase):
+    def test_patamar_efetivo_e_vertimento_pela_turbina(self):
+        m = pyo.ConcreteModel()
+        m.engolimento_por_cortes = True
+        m.uhe_fpha = [1]
+        m.grupos_fpha = [(1, 1)]
+        m.T = pyo.RangeSet(1)
+        m.prod = {1: 0.01}
+        m.maq, m.hef, m.qef, m.potef = ({(1, 1): x} for x in (2, 100, 10, 12))
+        m.v_util, m.volmin = {1: 0}, {1: 10}
+        m.v = {(1, 1): 10}
+        m.qlat_fpha = {(1, 1): 0}
+        m.q_maq = pyo.Var(m.grupos_fpha, m.T, domain=pyo.NonNegativeReals)
+        m.geracao_fpha = pyo.Var(m.grupos_fpha, m.T, domain=pyo.NonNegativeReals)
+        m.u = {(1, 1): 2 * m.q_maq[1, 1, 1]}
+        m.gh = {(1, 1): m.geracao_fpha[1, 1, 1]}
+        dados = dict(grupos=[(2, 10, 100, 12)], corte_efetivo=True, eng=False, rho=0.01,
+                     vmin=10, vmax=10, v0=10, grade={"nv": 1, "nq": 4}, regul="D",
+                     nivel_jus=None, curva=None, jusmed=0, pcv=[100], perda=0, tipo_perda=2, mlt=10)
+        with TemporaryDirectory() as pasta, patch("core.fpha.dados_usina", return_value=dados):
+            criar_fpha(m, {"config": {}, "arquivo_fpha": Path(pasta) / "cortes.json"})
+        self.assertIn([20, 0, 0, 0], m.cortes_fpha["1"]["planos"])
+        self.assertEqual(potencia_efetiva(0.01, 10, 100, 7), 7)
+        g, excesso = m.geracao_fpha[1, 1, 1], m.vert_turbina[1, 1, 1]
+        m.obj = pyo.Objective(expr=0.05 * excesso - g)
+        solver = Highs()
+        for vazao, geracao, excedente in [(5, 10, 0), (10, 20, 0), (13, 20, 6)]:
+            m.q_maq[1, 1, 1].fix(vazao)
+            solver.solve(m)
+            self.assertAlmostEqual(g.value, geracao)
+            self.assertAlmostEqual(excesso.value, excedente)
+
     def test_discretizacao_individual_do_estudo(self):
         pasta = Path(__file__).resolve().parents[1]
         entradas = pasta / "Dados de Entrada"

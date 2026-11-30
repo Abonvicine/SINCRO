@@ -44,7 +44,7 @@ def cabecalho(config, saidas):
     campo("Versão", "0.30.0")
     campo("Estudo", config["NOME_ESTUDO"])
     campo("Modo", "Validação" if config.get("MODO_VALIDACAO") else "Despacho completo")
-    campo("Etapas do despacho", 4)
+    campo("Sequência de execução", config.get("SEQUENCIA_EXECUCAO", "SEQUENCIAL"))
     campo("Período configurado", f"{config['PER_INI']} a {config['PER_FIM']}")
     campo("Solver", f"{config['SOLVER']}  |  PL: {config.get('METODO_LP', 'hipo')}  |  Threads: {config['NUMERO_THREADS']}")
     campo("Gap de convergência", config.get("GAP_CONVERGENCIA", "Padrão do solver"))

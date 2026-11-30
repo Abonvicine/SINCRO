@@ -1,6 +1,19 @@
 # Coeficientes economicos da função objetivo, aplicados a cada período
-DEFICIT: 9000                 # R$/MWh de demanda não atendida
-VERTIMENTO: 0.000072          # R$ por (m³/s) vertido durante uma hora
-FATOR_FOLGA_FISICA: 100       # Multiplica o maior custo entre déficit e folgas operativas
-
+DEFICIT: 8291.25              # R$/MWh de demanda não atendida
+VERTIMENTO: 0.01              # R$ por (m³/s) vertido durante uma hora
+FATOR_FOLGA_FISICA: 1.1       # Multiplica o maior custo entre déficit e folgas operativas
 FOLGA_OPERATIVA: 9000         # R$ por unidade de desvio sem penalidade individual
+
+# Calibração local em R$ por período de 1 h. Categorias do NOVOMODELO:
+# https://modelossetoreletrico.org.br/docs/en/reference/case-format/penalties/
+# Desempate hidráulico: turbinar custa menos que verter; desviar custa mais.
+TURBINAMENTO: 0.005           # R$/((m³/s)·h)
+VERTIMENTO_TURBINA: 0.05      # Adicional em R$/((m³/s)·h) sobre a vazão excedente equivalente no modo por cortes
+DESVIO: 0.10                  # R$/((m³/s)·h)
+INTERCAMBIO: 0.02             # R$/MWh transportado em cada sentido
+CORTE_RENOVAVEL: 0.005        # R$/MWh disponível e cortável
+
+# Custos específicos das folgas nos PLs de relaxação.
+VIOLACAO_FPHA: 85000          # R$/MWh acima de um plano de produção
+VIOLACAO_EVAPORACAO: 9900     # R$/((m³/s)·h) de erro em qualquer sentido
+VIOLACAO_META_VOLUME: 6000    # R$/hm³ aquém da meta final

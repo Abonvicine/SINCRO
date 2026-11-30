@@ -69,7 +69,15 @@ def dados_usina(m, sist, u):
                 grupos=grupos, expoente=cad["FATOR_ENG"], regul=cad["REGUL"],
                 grade=grade, mlt=max(serie[i - 1] for i in meses),
                 fator_q=m.fator_q_fpha[u], lateral_max=m.limite_lateral[u],
-                eng=sist["config"].get("HABILITA_ENGOLIMENTO_MAXIMO", False))
+                eng=sist["config"].get("HABILITA_ENGOLIMENTO_MAXIMO", False) and not m.engolimento_por_cortes,
+                **({"corte_efetivo": True} if m.engolimento_por_cortes else {}))
+
+
+def potencia_efetiva(rho, qef, hef, potef):
+    """MW por máquina no ponto de queda líquida e vazão efetivas."""
+    if not all(np.isfinite(x) and x > 0 for x in (rho, qef, hef, potef)):
+        raise ValueError("Corte efetivo da FPHA requer PROD_ESP, QEF, HEF e POTEF positivos e finitos")
+    return min(potef, rho * hef * qef)
 
 def produtividade(d, volume, q, lateral, nivel):
     hj = (cota_canal(d["curva"], d["fator_q"] * q + lateral, nivel)
@@ -109,6 +117,8 @@ def envoltoria(v, q, gh):
     return planos
 
 def construir(d):
+    if d.get("corte_efetivo"):
+        teto_cadastro = sum(n * potencia_efetiva(d["rho"], q, h, p) for n, q, h, p in d["grupos"])
     nominal = sum(n * q for n, q, _, _ in d["grupos"])
     qmax = nominal
     if d["eng"]:
@@ -169,6 +179,8 @@ def construir(d):
                     cortes[i][3] = incl_segura
     # Limite por grupo vincula potência à própria água, inclusive em UHEs em dois subsistemas.
     teto = max(float(produtividade(d, y, x, 0, nivel)) for y in v for x in q) * max(1, alfa)
+    if d.get("corte_efetivo"):
+        cortes.append([teto_cadastro, 0.0, 0.0, 0.0])
     return {"alfa": alfa, "rmse_grade_mw": float(np.sqrt(np.mean((alfa * estimada - exata)**2))),
             "janela_volume_hm3": [inicio, inicio + largura],
             "pontos_volume_hm3": v.tolist(), "pontos_vazao_m3s": q.tolist(),
@@ -209,8 +221,17 @@ def criar_fpha(m, sist):
     m.dados_fph = {str(u): dados_usina(m, sist, u) for u in m.uhe_fpha}
     cortes = obter_cortes(m.dados_fph, sist["arquivo_fpha"], sist["config"].get("REUTILIZAR_CORTES_FPHA", True))
     m.cortes_fpha = cortes
+    if m.engolimento_por_cortes:
+        m.potencia_efetiva_maq = pyo.Param(m.grupos_fpha, initialize=lambda m, u, i:
+            potencia_efetiva(m.prod[u], m.qef[u,i], m.hef[u,i], m.potef[u,i]))
+        # Epígrafo horário por grupo para não compensar perda de um grupo com geração de outro.
+        m.vert_turbina = pyo.Var(m.grupos_fpha, m.T, domain=pyo.NonNegativeReals)
+        m.medicao_vert_turbina = pyo.Constraint(m.grupos_fpha, m.T, rule=lambda m, u, i, t:
+            m.vert_turbina[u,i,t] >= m.maq[u,i] * m.q_maq[u,i,t]
+            - (m.qef[u,i] / m.potencia_efetiva_maq[u,i]) * m.geracao_fpha[u,i,t])
     m.potencia_fpha = pyo.Constraint(m.grupos_fpha, m.T, rule=lambda m, u, i, t:
-        m.geracao_fpha[u, i, t] <= m.maq[u, i] * m.potef[u, i])
+        m.geracao_fpha[u, i, t] <= m.maq[u, i] * (
+            m.potencia_efetiva_maq[u,i] if m.engolimento_por_cortes else m.potef[u,i]))
     m.limite_grupo_fpha = pyo.Constraint(m.grupos_fpha, m.T, rule=lambda m, u, i, t:
         m.geracao_fpha[u, i, t] <= cortes[str(u)]["produtividade_max"] * m.maq[u, i] * m.q_maq[u, i, t])
 
@@ -233,8 +254,10 @@ def diagnostico_fpha(m, u, t):
     q = pyo.value(m.u[u, t])
     nivel = nivel_reservatorio_jusante(m, u, t) if d["curva"] else None
     vol = volume_medio(m, u, t)
-    exata = q * produtividade(d, vol, q, lat, nivel)
+    produtibilidade = float(produtividade(d, vol, q, lat, nivel))
+    exata = q * produtibilidade
     teto = min(c + cv * vol + cq * q + cl * lat for c, cv, cq, cl in m.cortes_fpha[str(u)]["planos"])
     return {"qlateral_fpha_m3s": lat, "fph_exata_mw": exata, "fpha_envoltoria_mw": teto,
+            "produtibilidade_mw_por_m3s": produtibilidade,
             "desvio_envoltoria_mw": teto - exata,
             "desvio_geracao_fpha_mw": pyo.value(m.gh[u, t]) - exata}

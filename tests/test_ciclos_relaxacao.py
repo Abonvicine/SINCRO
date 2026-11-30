@@ -8,7 +8,8 @@ import pyomo.environ as pyo
 from pyomo.contrib.appsi.solvers import Highs
 
 import modos_execucao as execucao
-from core.diagnostico import abrir_folgas, aplicar_relaxacoes
+from core.diagnostico import abrir_folgas, aplicar_relaxacoes, arredondar_linha
+from core.custos import create_objective
 
 
 def caso():
@@ -21,6 +22,8 @@ def caso():
     m.pen_fisica = pyo.Expression(expr=0)
     m.pen_slack = pyo.Expression(expr=0)
     m.ct = m.cdef = m.pen_vert = m.fcf = 0
+    m.pen_turb = m.pen_desvio = m.pen_interc = m.pen_corte = 0
+    m.pen_vert_turbina = 0
     m.obj = pyo.Objective(expr=(m.pen_fisica + m.pen_slack) / 1000)
     sistema = {
         "config": {"SOLVER": "appsi_highs", "PER_INI": "01/01/2026 00:00",
@@ -33,24 +36,135 @@ def caso():
 
 
 class CicloRelaxacaoTest(unittest.TestCase):
-    def test_folgas_no_ultimo_pl_penalizam_apenas_desvio_adicional(self):
+    def test_direto_dois_pls_completos_e_arredondamento_externo(self):
         m, sistema = caso()
-        sistema["config"].update(HABILITA_FOLGAS_ULTIMO_PL=True, NUMERO_THREADS=0)
-        m.teto = pyo.Param(initialize=16, mutable=True)
-        m.RH_8 = pyo.Constraint(expr=32*m.x <= m.teto)
-        m.qmax_maq = pyo.Param(initialize=1, mutable=True)
+        sistema["config"].update(SEQUENCIA_EXECUCAO="DIRETO", HABILITA_FOLGAS_ULTIMO_PL=False, NUMERO_THREADS=0)
+        m.x.setlb(1.123456789)
+        m.x.setub(1.123456789)
+        m.RH_8 = pyo.Constraint(expr=(-4, -m.x, -2))
+        m.RH_9 = pyo.Constraint(expr=(0, m.x, 4))
+        m.qmax_maq = pyo.Param(initialize=2, mutable=True)
+        m.RH_10 = pyo.Constraint(expr=m.x <= 0)
+        m.RH_10.deactivate()
+        fases = []
+        solucionar = execucao._solucionar
+
+        def conferir(solver, modelo, metodo, log):
+            self.assertTrue(all(r.active for r in (m.power_bal, m.RE_7, m.RH_8, m.RH_9)))
+            self.assertFalse(m.RH_10.active)
+            fases.append(hasattr(m, "folgas"))
+            return solucionar(solver, modelo, metodo, log)
+
         eventos = io.StringIO()
         with patch.object(execucao.model, "build", return_value=m), \
-             patch.object(execucao, "recalcular_limites", return_value=({}, 0)), \
-             patch.object(execucao, "_atualizar_engolimento",
-                          side_effect=lambda *_: m.teto.set_value(8) if hasattr(m, "ajustes_balancos") else None), \
-             patch.object(execucao.read_data, "report"):
+             patch.object(execucao, "_solucionar", side_effect=conferir), \
+             patch.object(execucao, "recalcular_limites") as recalcular, \
+             patch.object(execucao.read_data, "report") as relatorio:
             execucao._resolver(sistema, Path("."), io.StringIO(), eventos)
+        recalcular.assert_not_called()
+        relatorio.assert_called_once()
+        self.assertEqual(fases, [True, False])
+        self.assertEqual((m.RE_7.lb, m.RE_7.ub), (1.1234567, 4))
+        self.assertEqual((m.RH_8.lb, m.RH_8.ub), (-4, -1.1234567))
+        self.assertEqual((m.RH_9.lb, m.RH_9.ub), (0, 4))
+        self.assertEqual(m.limites_fpha.ub, 1.1234568)
+        self.assertEqual(m.power_bal.lb, 1.1234567)
+        self.assertEqual(m.power_bal.ub, 3)
         registros = list(map(json.loads, eventos.getvalue().splitlines()))
         self.assertEqual([e["etapa"] for e in registros if e["evento"] == "etapa"],
-                         ["fisicas", "eletricas", "hidraulicas", "com_folgas"])
-        self.assertAlmostEqual(registros[-2]["folgas_operativas"], 8 * 5, places=4)
-        self.assertAlmostEqual(registros[-2]["folgas_fisicas"], 0, places=4)
+                         ["completo_com_folgas", "sem_folgas"])
+
+    def test_arredonda_apos_agregar_e_escalar_preservando_fronteira(self):
+        m = pyo.ConcreteModel()
+        m.x = pyo.Var(range(6), initialize=0)
+        linha = (4e-7 + 1.8e-5*m.x[0] - 1.8e-5*m.x[1] + 2e-5*m.x[2]
+                 - 2e-5*m.x[3] + 1.2e-5*m.x[4] + 1.2e-5*m.x[4] - 3e-5*m.x[5])
+        corpo = arredondar_linha(linha, 2)
+        self.assertEqual(pyo.value(corpo), 4e-7)
+        for i, coef in enumerate([0, 0, 2e-5, -2e-5, 2.4e-5, -3e-5]):
+            m.x[i].value = 1
+            self.assertAlmostEqual(pyo.value(corpo), 4e-7 + coef, places=16)
+            m.x[i].value = 0
+
+    def test_escala_preserva_desvio_e_custo_fisicos(self):
+        m, sistema = caso()
+        m.RE_7.deactivate()
+        m.power_bal.deactivate()
+        sistema["penalidades"]["VIOLACAO_FPHA"] = 85_000_000
+        m.limites_fpha.set_value(32 * m.x <= 0)
+        abrir_folgas(m, sistema, [m.limites_fpha])
+        Highs().solve(m)
+        self.assertAlmostEqual(pyo.value(m.pen_fisica), 32 * 85_000_000)
+        self.assertNotEqual(pyo.value(m.folgas[1]), 32)
+        ajustes = []
+        aplicar_relaxacoes(m, lambda r, d, c, lim: ajustes.append((d, c, lim)))
+        self.assertEqual(ajustes, [(32, 85_000_000, 0)])
+
+    def test_limite_liquido_pequeno_preserva_despacho_e_dual(self):
+        m, sistema = caso()
+        m.RE_7.deactivate()
+        m.limites_fpha.deactivate()
+        m.x.setlb(0)
+        m.x.setub(None)
+        m.power_bal.set_value(m.x + 1 == 1.000001)
+        m.obj.set_value(5e-6 * m.x + (m.pen_fisica + m.pen_slack) / 1000)
+        abrir_folgas(m, sistema, [m.power_bal])
+        solver = execucao.HighsDespacho()
+        for com_folgas in (True, False):
+            if not com_folgas:
+                aplicar_relaxacoes(m, self.fail)
+            solver.solve(m)
+            self.assertGreater(solver.highs_options["user_objective_scale"], 0)
+            self.assertGreater(m.fatores_duais[m.power_bal], 1)
+            self.assertAlmostEqual(m.x.value, 1e-6, places=12)
+            dual = solver.get_duals([m.power_bal])[m.power_bal]
+            self.assertAlmostEqual(dual * m.fatores_duais[m.power_bal], 5e-6, places=12)
+
+    def test_custos_de_fluxo_e_corte_horarios(self):
+        m = pyo.ConcreteModel()
+        m.T = m.real = m.uhe = m.conj_uhe_desv = [1]
+        m.ute = []
+        m.df = m.s = {(1, 1): 0}
+        m.u = {(1, 1): 3}
+        m.dv = {(1, 1): 4}
+        m.itc = {(1, 2, 1): 5}
+        m.fcf = 0
+        m.unsi_cut = ["vento"]
+        chave = (1, "vento", 1)
+        m.oferta_renovavel = [chave]
+        m.gen_ren_max = {chave: 20}
+        m.ren = pyo.Var([chave])
+        create_objective(m, dict(DEFICIT=100, VERTIMENTO=1, TURBINAMENTO=2,
+                                 DESVIO=3, INTERCAMBIO=4, CORTE_RENOVAVEL=5))
+        for geracao, corte in [(18, 2), (23, 0)]:
+            m.ren[chave].fix(geracao)
+            Highs().solve(m)
+            self.assertAlmostEqual(pyo.value(m.obj) * 1000, 3*2 + 4*3 + 5*4 + corte*5)
+
+    def test_resultados_no_primeiro_otimo_completo_com_folgas(self):
+        for sequencia, etapas in [("DIRETO", ["completo_com_folgas"]),
+                                  ("SEQUENCIAL", ["fisicas", "eletricas", "hidraulicas"])]:
+            with self.subTest(sequencia=sequencia):
+                m, sistema = caso()
+                sistema["config"].update(SEQUENCIA_EXECUCAO=sequencia, HABILITA_FOLGAS_ULTIMO_PL=True,
+                                         NUMERO_THREADS=0)
+                m.qmax_maq = pyo.Param(initialize=2, mutable=True)
+                eventos = io.StringIO()
+                with patch.object(execucao.model, "build", return_value=m), \
+                     patch.object(execucao, "recalcular_limites", return_value=({}, 0)) as recalcular, \
+                     patch.object(execucao.read_data, "report") as relatorio:
+                    execucao._resolver(sistema, Path("."), io.StringIO(), eventos)
+                registros = list(map(json.loads, eventos.getvalue().splitlines()))
+                self.assertEqual([e["etapa"] for e in registros if e["evento"] == "etapa"], etapas)
+                self.assertEqual(recalcular.call_count, len(etapas) - 1)
+                relatorio.assert_called_once()
+                self.assertTrue(hasattr(m, "folgas"))
+                self.assertEqual(m.power_bal.lb, 3)
+                self.assertAlmostEqual(registros[-2]["folgas_fisicas"], 3000, places=4)
+                self.assertAlmostEqual(registros[-2]["folgas_operativas"], 7, places=4)
+                self.assertTrue(registros[-1]["com_folgas"])
+                self.assertEqual(registros[-1]["violacoes"], 3)
+                self.assertTrue(all(e["ajuste"] == 0 for e in registros if e["evento"] == "violacao"))
 
     def test_transfere_apenas_desvios_e_remove_variaveis(self):
         m, sistema = caso()
