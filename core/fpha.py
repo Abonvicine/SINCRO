@@ -7,6 +7,7 @@ from tempfile import NamedTemporaryFile
 import numpy as np
 import pyomo.environ as pyo
 from .jusante import cota_canal, nivel_reservatorio_jusante, volume_medio
+from terminal import mensagem
 
 """Hiperplanos da função de produção hidrelétrica"""
 
@@ -199,7 +200,7 @@ def obter_cortes(dados, caminho, reutilizar):
         try:
             cache = json.loads(caminho.read_text(encoding="utf8"))
             if cache["entradas_sha256"] == chave and assinatura(cache["usinas"]) == cache["cortes_sha256"]:
-                print(f"FPHA: reutilizando {caminho.name}.")
+                mensagem("ETAPA",f"FPHA: reutilizando {caminho.name}.")
                 return cache["usinas"]
         except (ValueError, KeyError, TypeError):
             pass
@@ -214,7 +215,7 @@ def obter_cortes(dados, caminho, reutilizar):
         os.replace(temporario, caminho)
     finally:
         temporario.unlink(missing_ok=True)
-    print(f"FPHA: cortes recalculados em {caminho.name}.")
+    mensagem("ETAPA",f"FPHA: cortes recalculados em {caminho.name}.")
     return usinas
 
 def criar_fpha(m, sist):

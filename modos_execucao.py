@@ -14,9 +14,23 @@ from energia import manter_processamento
 from terminal import campo, mensagem
 from logs_execucao import abrir_logs, configurar_log_solver, registrar, registrar_ajuste
 
+from pyomo.common.tee import capture_output
+from pyomo.common.log import LogStream
 
 class HighsDespacho(Highs):
+    
     def update(self, timer=None):
+
+        with capture_output(
+            output=LogStream(
+                level=self.config.log_level,
+                logger=self.config.solver_output_logger
+            ),
+            capture_fd=True
+        ):
+            return self._update_modelo(timer=timer)
+        
+    def _update_modelo(self, timer=None):
         # APPSI remove e reinsere linhas ao atualizar o engolimento. A base
         # anterior ainda usa a ordem da matriz antes dessa atualização.
         if self.highs_options.get("solver") in ("hipo", "hipdlp"):
@@ -296,6 +310,11 @@ def _gerar_relatorios(m, config, saidas):
 
 def _resolver(sistema, saidas, highs, inviabilidades):
 
+    def formatar_numero(valor, casas=2):
+        return f"{valor:,.{casas}f}".translate(
+            str.maketrans(",.", ".,")
+        )
+
     sistema = _reduzir_horizonte(sistema)
 
     config = sistema["config"]
@@ -339,12 +358,19 @@ def _resolver(sistema, saidas, highs, inviabilidades):
     etapas = ("completo_com_folgas",) if direto else ("fisicas", "eletricas", "hidraulicas")
     etapa_completa = len(etapas)
 
+    descricoes = {
+    "fisicas": "Otimização preliminar com restrições físicas",
+    "eletricas": "Otimização com restrições elétricas",
+    "hidraulicas": "Otimização com restrições hidráulicas",
+    "completo_com_folgas": "Otimização com variáveis de folga penalizadas",
+    "sem_folgas": "Otimização do despacho com restrições ajustadas"}
+
     if not manter_folgas:
         etapas += ("sem_folgas",)
 
     for numero, etapa in enumerate(etapas, start=1):
 
-        titulo = f"Resolvendo PL {numero}/{len(etapas)} — {etapa.replace('_', ' ')}"
+        titulo = f"PL ({numero}/{len(etapas)}) — {descricoes[etapa]}"
         
         mensagem("ETAPA", titulo)
 
@@ -403,10 +429,18 @@ def _resolver(sistema, saidas, highs, inviabilidades):
     registrar(inviabilidades, "parcelas_objetivo", **parcelas)
     registrar(inviabilidades, "resumo", etapa=etapa, termino=status, violacoes=ajustes, com_folgas=manter_folgas)
     
+    custo_imediato = (parcelas["termica"] + parcelas["deficit"]) / 1000
+    custo_futuro = parcelas["custo_futuro"] / 1000
     objetivo = parcelas["total"] / 1000
+    penalidades = objetivo - custo_imediato - custo_futuro
+
     rotulo = "Violações com folga" if manter_folgas else "Ajustes aplicados"
    
     print(f"Objetivo (x1000 R$): {objetivo:.12g} | {rotulo}: {ajustes}", file=highs)
     mensagem("OK", "Despacho ótimo com folgas." if manter_folgas else "Despacho ótimo sem folgas.")
     campo(rotulo, ajustes)
-    campo("Função objetivo", f"{objetivo:,.2f} mil R$")
+    campo(rotulo, ajustes)
+    campo("Custo imediato", f"{formatar_numero(custo_imediato)} mil R$")
+    campo("Custo futuro", f"{formatar_numero(custo_futuro)} mil R$")
+    campo("Penalidades", f"{formatar_numero(penalidades)} mil R$")
+    campo("Função objetivo", f"{formatar_numero(objetivo)} mil R$")

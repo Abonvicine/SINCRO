@@ -1,4 +1,5 @@
 from math import isfinite
+from datetime import timedelta
 
 import pyomo.environ as pyo
 from .diagnostico import ALVO_MINIMO_ESCALA
@@ -6,50 +7,107 @@ from .diagnostico import ALVO_MINIMO_ESCALA
 """Cortes de custo futuro, custos imediatos e penalidades do despacho."""
 
 def create_future_cost_constraint(model, sist):
+
+    considerar_transito = sist["config"].get("HABILITA_FCF_AGUA_TRANSITO", False)
+
+    def volume_transito(m, uhe):
+        if not considerar_transito:
+            return 0.0
+
+        return 0.0036 * pyo.quicksum(
+            m.qd[origem, ultima_hora - timedelta(hours=h)]
+            for origem in m.uhe_mont[uhe]
+            for h in range(int(m.tviag[origem, uhe]))
+        )
+
+    model.v_transito = pyo.Expression(
+        model.uhe,
+        rule=volume_transito
+    )
+
+    if considerar_transito:
+
+        reservatorios = [
+            uhe for uhe in usinas
+            if model.volmax[uhe] > model.volmin[uhe]
+        ]
+
+        model.v_fcf = pyo.Var(
+            reservatorios,
+            domain=pyo.NonNegativeReals,
+            bounds=lambda m, uhe: (0, m.volmax[uhe])
+        )
+
+        model.limite_volume_fcf = pyo.Constraint(
+            reservatorios,
+            rule=lambda m, uhe:
+                m.v_fcf[uhe] <= (
+                    m.v[uhe, ultima_hora]
+                    + m.v_transito[uhe]
+                )
+        )
+
     usinas = sist["cortes"]["uhe"]
     ultima_hora = model.T.last()
     model.future_cost = pyo.ConstraintList()
+    
     # Arquivo e variável em mil R$. Dividir a linha inteira mantém o peso da FCF
     # no objetivo e evita coeficientes e lados direitos excessivos no solver.
+    
     model.escalas_fcf = {}
+    
     if len(set(usinas)) != len(usinas):
         raise ValueError("FCF: UHE repetida na lista de volumes dos cortes")
+    
     for codigo, corte in sist["cortes"]["cuts"].items():
+       
         if len(corte["coef"]) != len(usinas):
             raise ValueError(f"FCF, corte {codigo}: esperado um coeficiente por UHE")
+      
         if not all(type(x) in (int, float) and isfinite(x) for x in (corte["rhs"], *corte["coef"])):
             raise ValueError(f"FCF, corte {codigo}: intercepto e coeficientes devem ser reais finitos")
+       
         termos = [(uhe, coef) for uhe, coef in zip(usinas, corte["coef"])
                   if coef and model.volmax[uhe] != model.volmin[uhe]]
+        
         # Em outros decks, limitar a divisão para não tornar um termo pequeno
         # desprezível para o solver. O coeficiente da própria FCF é 1.
+       
         menor_coef = min((abs(coef) for _, coef in termos), default=1.0)
         escala_corte = max(1.0, min(10_000.0, menor_coef / ALVO_MINIMO_ESCALA))
+      
         parcela_volume = sum(
-            (coef / escala_corte) * (model.v[uhe, ultima_hora] - model.volmin[uhe])
+            (coef / escala_corte) * (
+                (model.v_fcf[uhe] if considerar_transito else model.v[uhe, ultima_hora]) - model.volmin[uhe]
+            )
             for uhe, coef in termos
         )
+        
         linha = model.future_cost.add(model.fcf_mil / escala_corte >= corte["rhs"] / escala_corte + parcela_volume)
         model.escalas_fcf[linha.index()] = escala_corte
     return model
 
 def create_objective(model, penalidades):
+   
     m = model
     m.ct = pyo.Expression(expr=sum(m.gt[i, t] * m.cvu[i] for i in m.ute for t in m.T))
     m.cdef = pyo.Expression(expr=penalidades["DEFICIT"] * sum(m.df[s, t] for s in m.real for t in m.T))
     m.pen_vert = pyo.Expression(expr=penalidades["VERTIMENTO"] * sum(m.s[i, t] for i in m.uhe for t in m.T))
     m.pen_turb = pyo.Expression(expr=penalidades.get("TURBINAMENTO", 0) * pyo.quicksum(m.u.values()))
     m.pen_vert_turbina = pyo.Expression(expr=0)
+    
     if hasattr(m, "vert_turbina"):
         preco = penalidades.get("VERTIMENTO_TURBINA", 0.05)
         if not isfinite(preco) or preco <= 0:
             raise ValueError("VERTIMENTO_TURBINA deve ser positivo no modo por cortes")
         m.pen_vert_turbina.set_value(preco * pyo.quicksum(m.vert_turbina.values()))
+    
     m.pen_desvio = pyo.Expression(expr=penalidades.get("DESVIO", 0) * pyo.quicksum(
         m.dv[i, t] for i in m.conj_uhe_desv for t in m.T))
     m.pen_interc = pyo.Expression(expr=penalidades.get("INTERCAMBIO", 0) * pyo.quicksum(m.itc.values()))
     preco_corte = penalidades.get("CORTE_RENOVAVEL", 0)
     m.pen_corte = pyo.Expression(expr=0)
+   
     if preco_corte:
         # Epígrafo horário: uma oferta relaxada nunca gera crédito por corte negativo.
         ofertas = [(s, f, t) for s, f, t in m.oferta_renovavel
@@ -59,6 +117,7 @@ def create_objective(model, penalidades):
         m.medicao_corte = pyo.Constraint(ofertas, rule=lambda m, *k:
             m.corte_renovavel[k] + m.ren[k] >= m.gen_ren_max[k])
         m.pen_corte.set_value(preco_corte * pyo.quicksum(m.corte_renovavel.values()))
+    
     m.pen_slack = pyo.Expression(expr=0)
     m.pen_fisica = pyo.Expression(expr=0)
     # A função objetivo é expressa em milhares de reais (1000 $).
