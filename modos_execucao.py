@@ -41,10 +41,12 @@ class HighsDespacho(Highs):
         self._base_anterior = base
 
     def _warm_start(self):
+        """
         if self.highs_options.get("solver") in ("hipo", "hipdlp"):
             # Descartar a base do crossover antes de enviar o ponto primal anterior.
             self._solver_model.clearSolver()
-            self._base_anterior = None
+            self._base_anterior = None        
+        """
         super()._warm_start()
         if not self._solver_model.getSolution().value_valid:
             raise RuntimeError("O HiGHS não carregou o último ótimo como partida do PL.")
@@ -97,36 +99,46 @@ def _opcoes(solver):
 
 
 def _solucionar(solver, m, metodo, log):
+    
     reiniciar = getattr(m, "tem_solucao_otima", False)
+   
     _opcoes(solver)["solver"] = "hipdlp" if metodo == "gpu_nvidia" else metodo
     m.metodo_ultimo_pl = metodo
+    
     if reiniciar:
         print(f"Partida do PL: último ótimo, método {metodo}.", file=log, flush=True)
+    
     if isinstance(solver, Highs):
+        
         # A interface nativa evita materializar uma segunda solução de mais de
         # um milhão de entradas em dicionários de nomes de variáveis e linhas.
+        
         solver.config.load_solution = False
         solver.config.warmstart = reiniciar
         resultado = solver.solve(m)
         status = resultado.termination_condition.name
+        
         if status != "optimal" and solver._solver_model is not None:
             from highspy import HighsModelStatus
             nativo = solver._solver_model
             motivo = nativo.getModelStatus()
+            
             print(f"HiGHS ({metodo}): {nativo.modelStatusToString(motivo)} ({motivo.name}).",
                   file=log, flush=True)
+           
             if motivo == HighsModelStatus.kUnknown and metodo in ("hipo", "ipm", "ipx", "choose"):
+                
                 mensagem("AVISO", "HiGHS terminou sem diagnóstico conclusivo. Reavaliando o mesmo PL com simplex.")
                 print("Nova tentativa do mesmo PL com simplex.", file=log, flush=True)
-                nativo.clearSolver()
-                solver.config.warmstart = False
-                solver.highs_options["solver"] = "simplex"
+                
                 m.metodo_ultimo_pl = "simplex"
+                
                 resultado = solver.solve(m)
                 status = resultado.termination_condition.name
                 motivo = nativo.getModelStatus()
-                print(f"HiGHS (simplex): {nativo.modelStatusToString(motivo)} ({motivo.name}).",
-                      file=log, flush=True)
+                
+                print(f"HiGHS (simplex): {nativo.modelStatusToString(motivo)} ({motivo.name}).", file=log, flush=True)
+        
         if status == "optimal":
             solver.load_vars()
             m.tem_solucao_otima = True
@@ -163,13 +175,17 @@ def _atualizar_engolimento(m, novos):
 
 
 def _criar_solver(config, highs):
+    
     # Todas as variáveis pertencem ao modelo. Preservar as colunas na troca
     # das linhas de engolimento evita reindexar a matriz a cada linha removida.
+    
     if config["SOLVER"] in ("appsi_highs", "highs"):
         solver = HighsDespacho(only_child_vars=True)
     else:
         solver = SolverFactory(config["SOLVER"])
+    
     opcoes = _opcoes(solver)
+    
     if "GAP_CONVERGENCIA" in config:
         gap = config["GAP_CONVERGENCIA"]
         opcoes["optimality_tolerance"] = gap
@@ -185,6 +201,8 @@ def _criar_solver(config, highs):
     opcoes["threads"] = config["NUMERO_THREADS"]
     opcoes["presolve"] = "choose"
     opcoes["parallel"] = "choose"
+    opcoes["crossover"] = "choose" if config["HABILITA_CROSSOVER"] else "off"
+    
     if hasattr(solver, "update_config"):
         solver.update_config.treat_fixed_vars_as_params = False
     configurar_log_solver(solver, highs)
@@ -192,6 +210,7 @@ def _criar_solver(config, highs):
     return solver
 
 def _verificar_gpu_nvidia(threads, log):
+
     import highspy
 
     # O mesmo nome de solver também é aceito em builds para CPU. O PL mínimo
@@ -218,35 +237,51 @@ def _verificar_gpu_nvidia(threads, log):
                            "highspy compilado com CUDA (-DCUPDLP_GPU=ON). Consulte highs.log.")
 
 def _parametros_execucao(config):
+
     if config.get("SEQUENCIA_EXECUCAO", "SEQUENCIAL") not in ("SEQUENCIAL", "DIRETO"):
         raise ValueError("SEQUENCIA_EXECUCAO deve ser SEQUENCIAL ou DIRETO")
+    
     if type(config.get("HABILITA_FOLGAS_ULTIMO_PL", False)) is not bool:
         raise ValueError("HABILITA_FOLGAS_ULTIMO_PL deve ser true ou false")
+    
     metodo = config.get("METODO_LP", "hipo")
+
     if metodo not in ("choose", "ipm","ipx", "simplex", "hipo", "gpu_nvidia"):
         raise ValueError("METODO_LP deve ser choose, ipm, ipx, hipo, simplex ou gpu_nvidia")
+    
     if metodo == "gpu_nvidia" and config["SOLVER"] not in ("appsi_highs", "highs"):
         raise ValueError("METODO_LP=gpu_nvidia requer SOLVER=appsi_highs ou highs")
+    
     if "GAP_CONVERGENCIA" in config:
+
         gap = config["GAP_CONVERGENCIA"]
+
         if type(gap) not in (int, float) or not isfinite(gap) or gap < 1e-10:
             raise ValueError("GAP_CONVERGENCIA deve ser um número finito maior ou igual a 1e-10")
+        
     return metodo
 
 def _etapa_componente(nome):
+
     if nome.startswith("RE_") or nome in ("minimo_termico", "minimo_renovavel"):
         return 2
+    
     if nome.startswith("RH_") or nome in ("hydro_target", "minimo_bomba", "future_cost"):
         return 3
+    
     if nome in FISICAS:
         return 1
+    
     raise ValueError(f"Restrição sem etapa de entrada: {nome}")
 
 def _gerar_relatorios(m, config, saidas):
+
     if config["SALVAR_MODELO_TXT"]:
         with (saidas / "model.txt").open("w") as arquivo:
             m.pprint(ostream=arquivo)
+
     read_data.report(m, config, outpath=saidas)
+
     return dict(unidade="R$", termica=value(m.ct), deficit=value(m.cdef), vertimento=value(m.pen_vert),
                 turbinamento=value(m.pen_turb), vertimento_turbina=value(m.pen_vert_turbina), desvio=value(m.pen_desvio),
                 intercambio=value(m.pen_interc), corte_renovavel=value(m.pen_corte),
@@ -254,29 +289,40 @@ def _gerar_relatorios(m, config, saidas):
                 custo_futuro=value(m.fcf), total=value(m.obj) * 1000)
 
 def _resolver(sistema, saidas, highs, inviabilidades):
+
     sistema = _reduzir_horizonte(sistema)
+
     config = sistema["config"]
     metodo = _parametros_execucao(config)
     direto = config.get("SEQUENCIA_EXECUCAO", "SEQUENCIAL") == "DIRETO"
+
     if metodo == "gpu_nvidia":
         _verificar_gpu_nvidia(config["NUMERO_THREADS"], highs)
+
     print(f"Solver: {config['SOLVER']} | Horizonte: {config['PER_INI']} a {config['PER_FIM']}", file=highs)
     mensagem("ETAPA", "Montando o problema de despacho.")
+    
     m = model.build(sistema)
     m.dual = Suffix(direction=Suffix.IMPORT)
+   
     for uhe, hora, falta in faltas_em_cabeceiras(m):
         registrar(inviabilidades, "falta_minima_cabeceira", COD=uhe, primeira_hora=hora.isoformat(),
                   volume_minimo_faltante_hm3=round(falta, 6))
 
     # Guardamos as linhas individualmente inativas porque activate() no componente
     # indexado também reativa suas linhas. Cada etapa abre folgas só nas novas famílias.
+
     grupos = {1: [], 2: [], 3: []}
     inativas = []
+
     for componente in list(m.component_objects(Constraint, active=True)):
+
         if componente.local_name in ("medicao_corte", "medicao_vert_turbina"):
             continue  # Definição de custo, ativa em todos os PLs e sem folga.
+
         numero = 1 if direto else _etapa_componente(componente.local_name)
         grupos[numero].append(componente)
+
         if numero > 1:
             inativas.extend(r for r in componente.values() if not r.active)
             componente.deactivate()
@@ -286,34 +332,52 @@ def _resolver(sistema, saidas, highs, inviabilidades):
     manter_folgas = config.get("HABILITA_FOLGAS_ULTIMO_PL", False)
     etapas = ("completo_com_folgas",) if direto else ("fisicas", "eletricas", "hidraulicas")
     etapa_completa = len(etapas)
+
     if not manter_folgas:
         etapas += ("sem_folgas",)
+
     for numero, etapa in enumerate(etapas, start=1):
+
         titulo = f"Resolvendo PL {numero}/{len(etapas)} — {etapa.replace('_', ' ')}"
+        
         mensagem("ETAPA", titulo)
+
         print(f"\n=== {titulo} ===", file=highs, flush=True)
+
         if numero <= etapa_completa:
+
             print("Preparando restrições e folgas.", file=highs, flush=True)
+
             for componente in grupos[numero]:
                 if not componente.active:
                     componente.activate()
+
             for r in inativas:
                 r.deactivate()
+
             abrir_folgas(m, sistema, grupos[numero])
+
         print(f"Iniciando solução com {metodo}.", file=highs, flush=True)
+        
         status = _solucionar(solver, m, metodo, highs)
+        
         print(f"Término: {status}", file=highs, flush=True)
+        
         registrar(inviabilidades, "etapa", numero=numero, etapa=etapa, termino=status,
                   metodo_lp=m.metodo_ultimo_pl, gap_convergencia=config.get("GAP_CONVERGENCIA"))
+        
         if status != "optimal":
             registrar(inviabilidades, "resumo", etapa=etapa, termino=status, violacoes=ajustes)
             raise RuntimeError(f"Etapa {numero} ({etapa}) terminou com {status}.")
+       
         if numero == etapa_completa:
+
             registrar(inviabilidades, "penalidades_relaxacao", etapa=etapa,
                       folgas_operativas=value(m.pen_slack), folgas_fisicas=value(m.pen_fisica),
                       objetivo_rs=value(m.obj) * 1000)
-            ajustes = aplicar_relaxacoes(m, partial(registrar_ajuste, inviabilidades, numero),
-                                         manter_folgas=manter_folgas, direto=direto)
+            
+            ajustes = aplicar_relaxacoes(m, partial(registrar_ajuste, inviabilidades, numero), manter_folgas=manter_folgas)
+        
         if not direto and numero < len(etapas) and hasattr(m, "qmax_maq"):
             novos, desvio = recalcular_limites(m)
             _atualizar_engolimento(m, novos)
@@ -322,11 +386,15 @@ def _resolver(sistema, saidas, highs, inviabilidades):
 
     if isinstance(solver, Highs) and hasattr(m, "hydro_bal"):
         m.dual.update(solver.get_duals(list(m.hydro_bal.values())))
+    
     parcelas = _gerar_relatorios(m, config, saidas)
+    
     registrar(inviabilidades, "parcelas_objetivo", **parcelas)
     registrar(inviabilidades, "resumo", etapa=etapa, termino=status, violacoes=ajustes, com_folgas=manter_folgas)
+    
     objetivo = parcelas["total"] / 1000
     rotulo = "Violações com folga" if manter_folgas else "Ajustes aplicados"
+   
     print(f"Objetivo (x1000 R$): {objetivo:.12g} | {rotulo}: {ajustes}", file=highs)
     mensagem("OK", "Despacho ótimo com folgas." if manter_folgas else "Despacho ótimo sem folgas.")
     campo(rotulo, ajustes)

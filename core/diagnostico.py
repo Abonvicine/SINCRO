@@ -6,28 +6,31 @@ import pyomo.environ as pyo
 from pyomo.repn import generate_standard_repn
 from pyomo.core.expr.numeric_expr import LinearExpression
 
-
 ALVO_MINIMO_ESCALA = 1e-5
 
-
 def arredondar_linha(corpo, escala, repn=None):
+    
     """Limpa resíduos abaixo de um passo de precisão da linha agregada."""
+    
     if repn is None:
         repn = generate_standard_repn(corpo, compute_values=False, quadratic=False)
+    
     if not repn.is_linear():
         raise ValueError("O arredondamento da matriz exige uma restrição linear")
+    
     magnitudes = [abs(pyo.value(c)) for c in repn.linear_coefs]
     limiar = min(math.ulp(max(magnitudes, default=0.0)), escala * math.ulp(1.0))
-    manter = [i for i, a in enumerate(magnitudes)
-              if a >= limiar or not pyo.is_constant(repn.linear_coefs[i])]
+    
+    manter = [i for i, a in enumerate(magnitudes) if a >= limiar or not pyo.is_constant(repn.linear_coefs[i])]
+    
     if len(manter) == len(repn.linear_coefs):
         return corpo
     return LinearExpression(constant=repn.constant,
                             linear_coefs=[repn.linear_coefs[i] for i in manter],
                             linear_vars=[repn.linear_vars[i] for i in manter])
 
-
 # Multiplicadores convertem a unidade da linha para a unidade penalizada.
+
 FISICAS = {
     "hydro_bal": 1 / 0.0036, "vol_limits": 1 / 0.0036, "hydro_target": 1 / 0.0036,
     "power_bal": 1, "equacao_evaporacao": 1, "potencia_fpha": 1,
@@ -41,7 +44,6 @@ PENALIDADES_ESPECIFICAS = {
     "equacao_evaporacao": "VIOLACAO_EVAPORACAO",
     "hydro_target": "VIOLACAO_META_VOLUME",
 }
-
 
 def _fator_escala(repn):
     # Equilibra linhas com coeficientes grandes por uma potência de dois.
@@ -77,9 +79,11 @@ def ajustar_escala_folga(peso, escala_linha):
 
 
 def abrir_folgas(m, sistema, componentes=None):
+    
     penalidades = sistema["penalidades"]
     padrao = penalidades.get("FOLGA_OPERATIVA", penalidades["DEFICIT"])
     custos = {}
+    
     for prefixo, cadastro in (("RH", "hidr_res"), ("RE", "elec_res")):
         for codigo, dados in sistema.get(cadastro, {}).items():
             nome = f"{prefixo}_{codigo}"
@@ -88,59 +92,80 @@ def abrir_folgas(m, sistema, componentes=None):
                 custos[nome] = padrao if individual is None else individual
     referencia = max(1, penalidades["DEFICIT"], padrao, *custos.values())
     fisica = referencia * penalidades["FATOR_FOLGA_FISICA"]
+    
     if not hasattr(m, "folgas"):
         m.folgas = pyo.VarList(domain=pyo.NonNegativeReals, initialize=0)
         m.linhas_com_folga = []
+    
     if componentes is None:
         componentes = m.component_objects(pyo.Constraint, active=True)
     parcelas = {True: [], False: []}
+    
     for componente in componentes:
+        
         nome = componente.local_name
         eh_fisica = nome in FISICAS
         custo = fisica * FISICAS[nome] if eh_fisica else custos.get(nome, padrao)
+        
         if nome in PENALIDADES_ESPECIFICAS:
             custo = penalidades.get(PENALIDADES_ESPECIFICAS[nome], custo)
+        
         for r in componente.values():
+            
             if not r.active:
                 continue
+            
             inferior, corpo, superior = r.to_bounded_expression()
+            
             # Guardar as expressões dos limites preserva os parâmetros mutáveis de engolimento.
             igualdade = r.equality
             positiva = m.folgas.add() if inferior is not None else 0
             negativa = m.folgas.add() if superior is not None else 0
             peso = custo
+            
             if nome == "future_cost":
                 # A FCF está em mil R$ e cada linha foi dividida por uma escala própria.
                 peso = 1000 * penalidades["FATOR_FOLGA_FISICA"] * m.escalas_fcf[r.index()]
             repn = generate_standard_repn(corpo, compute_values=False, quadratic=False)
+            
             escala = (_fator_escala(repn) if nome.startswith(("RE_", "RH_"))
                       or nome in ("limites_fpha", "limite_grupo_fpha") else 1)
+            
             if nome in ("q_limits", "limite_ger_eng") and r.index() in getattr(m, "limite_eng_local", ()):
+                
                 # As secantes mudam entre PLs. A mesma expressão nomeada alimenta
                 # a restrição e a medição física do desvio, inclusive sem folgas.
+                
                 if not hasattr(m, "linhas_eng_arredondadas"):
                     m.linhas_eng_arredondadas = pyo.Expression(pyo.Any)
                     m.corpos_eng_originais = {}
+                
                 chave = (nome, *r.index())
                 m.corpos_eng_originais[chave] = corpo
                 m.linhas_eng_arredondadas[chave] = arredondar_linha(corpo, escala, repn)
                 corpo = m.linhas_eng_arredondadas[chave]
             else:
                 corpo = arredondar_linha(corpo, escala, repn)
+            
             unidade = ajustar_escala_folga(peso, escala)
             parcelas[eh_fisica].append((peso * unidade) * (positiva + negativa))
             m.linhas_com_folga.append((r, inferior, corpo, superior, igualdade, peso, escala))
             ajustado = corpo + unidade * (positiva - negativa)
             _definir_linha(r, inferior, ajustado, superior, escala)
+    
     m.pen_slack.set_value(m.pen_slack.expr + pyo.quicksum(parcelas[False]))
     m.pen_fisica.set_value(m.pen_fisica.expr + pyo.quicksum(parcelas[True]))
 
 
-def aplicar_relaxacoes(m, registrar_ajuste, tolerancia=1e-7, manter_folgas=False, direto=False):
+def aplicar_relaxacoes(m, registrar_ajuste, tolerancia=1e-7, manter_folgas=False):
+    
     """Registra as violações. Transfere os desvios apenas quando haverá PL sem folgas."""
+    
     if not manter_folgas and not hasattr(m, "ajustes_balancos"):
         m.ajustes_balancos = {}
+    
     quantidade = 0
+   
     for r, inf, corpo, sup, igualdade, custo, escala in m.linhas_com_folga:
         # Um método de pontos interiores pode devolver folgas pequenas em ambos
         # os sentidos, inclusive em linhas satisfeitas. Medir a violação da linha original.
@@ -148,58 +173,68 @@ def aplicar_relaxacoes(m, registrar_ajuste, tolerancia=1e-7, manter_folgas=False
         excesso = max(0, realizado - pyo.value(sup)) if sup is not None else 0
         falta = max(0, pyo.value(inf) - realizado) if inf is not None else 0
         desvio = excesso - falta
+        
         if abs(desvio) > tolerancia:
+            
             quantidade += 1
             limite = pyo.value(sup if desvio > 0 else inf)
+            
             if manter_folgas:
                 registrar_ajuste(r, desvio, custo, limite, limite)
                 continue
             novo_limite = realizado
-            if direto:
-                novo_limite = math.nextafter(realizado, math.inf if desvio > 0 else -math.inf)
-                registrar_ajuste(r, desvio, custo, limite, novo_limite)
-            else:
-                registrar_ajuste(r, desvio, custo, limite)
+
+            registrar_ajuste(r, desvio, custo, limite)
             familia = r.parent_component().local_name
+            
             if familia in ("hydro_bal", "power_bal"):
                 chave = (familia, r.index())
-                if direto:
-                    if not hasattr(m, "balancos_relaxados"):
-                        m.balancos_relaxados = {}
-                    m.balancos_relaxados[chave] = (corpo, limite)
-                else:
-                    m.ajustes_balancos[chave] = m.ajustes_balancos.get(chave, 0) + desvio
-            if igualdade and not direto:
+                m.ajustes_balancos[chave] = m.ajustes_balancos.get(chave, 0) + desvio
+            
+            if igualdade:
                 inf = sup = inf + desvio
             elif desvio > 0:
-                sup = novo_limite if direto else sup + desvio
+                sup = novo_limite
             else:
-                inf = novo_limite if direto else inf + desvio
+                inf = novo_limite
+        
         if not manter_folgas:
             _definir_linha(r, inf, corpo, sup, escala)
+    
     if manter_folgas:
         return quantidade
+    
     m.pen_slack.set_value(0)
     m.pen_fisica.set_value(0)
     del m.linhas_com_folga
     m.del_component(m.folgas)
+    
     return quantidade
 
 
 def faltas_em_cabeceiras(m):
+    
     """Limite inferior da água faltante, mesmo com descarga zero desde a primeira hora."""
+    
     evaporacao = getattr(m, "qevap_min_mes", {})
+    
     for u in m.uhe:
+        
         if m.uhe_mont[u] or m.uhe_desv[u] or m.uhe_bomb[u]:
             continue
+       
         reserva = float(m.v_util[u])
         menor_reserva = reserva
         primeira = None
+       
         for t in m.T:
+            
             evap = evaporacao.get((u, t.year, t.month), 0.0)
             reserva += 0.0036 * (m.afl[u, t] + m.quso[u, t] - evap)
             menor_reserva = min(menor_reserva, reserva)
+            
             if primeira is None and reserva < -1e-6:
                 primeira = t
+        
         if primeira is not None:
             yield u, primeira, -menor_reserva
