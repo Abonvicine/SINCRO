@@ -158,7 +158,17 @@ def abrir_folgas(m, sistema, componentes=None):
 
 
 def aplicar_relaxacoes(m, registrar_ajuste, tolerancia=1e-7, manter_folgas=False):
-    
+
+    def arredondar_inferior(valor, casas=6):
+        fator = 10 ** casas
+        limite = math.floor(valor * fator) / fator
+        return math.nextafter(limite, -math.inf)
+
+    def arredondar_superior(valor, casas=6):
+        fator = 10 ** casas
+        limite = math.ceil(valor * fator) / fator
+        return math.nextafter(limite, math.inf)
+        
     """Registra as violações. Transfere os desvios apenas quando haverá PL sem folgas."""
     
     if not manter_folgas and not hasattr(m, "ajustes_balancos"):
@@ -182,9 +192,10 @@ def aplicar_relaxacoes(m, registrar_ajuste, tolerancia=1e-7, manter_folgas=False
             if manter_folgas:
                 registrar_ajuste(r, desvio, custo, limite, limite)
                 continue
-            novo_limite = realizado
+            
 
             registrar_ajuste(r, desvio, custo, limite)
+            
             familia = r.parent_component().local_name
             
             if familia in ("hydro_bal", "power_bal"):
@@ -192,12 +203,12 @@ def aplicar_relaxacoes(m, registrar_ajuste, tolerancia=1e-7, manter_folgas=False
                 m.ajustes_balancos[chave] = m.ajustes_balancos.get(chave, 0) + desvio
             
             if igualdade:
-                inf = sup = inf + desvio
+                inf = sup = realizado
             elif desvio > 0:
-                sup = novo_limite
+                sup = arredondar_superior(realizado)
             else:
-                inf = novo_limite
-        
+                inf = arredondar_inferior(realizado)
+                    
         if not manter_folgas:
             _definir_linha(r, inf, corpo, sup, escala)
     
