@@ -144,10 +144,12 @@ def _solucionar(solver, m, metodo, log):
                 
                 mensagem("AVISO", "HiGHS terminou sem diagnóstico conclusivo. Reavaliando o mesmo PL com simplex.")
                 print("Nova tentativa do mesmo PL com simplex.", file=log, flush=True)
-                
+
+                _opcoes(solver)["solver"] = "simplex"
                 m.metodo_ultimo_pl = "simplex"
                 
                 resultado = solver.solve(m)
+
                 status = resultado.termination_condition.name
                 motivo = nativo.getModelStatus()
                 
@@ -166,7 +168,7 @@ def _solucionar(solver, m, metodo, log):
     if reiniciar:
         if not solver.warm_start_capable():
             raise RuntimeError("O solver selecionado não aceita a partida pelo último ótimo.")
-        opcoes_partida["warmstart"] = True5
+        opcoes_partida["warmstart"] = True
     resultado = solver.solve(m, tee=getattr(getattr(solver, "config", None), "tee", False),
                              load_solutions=False, **opcoes_partida)
     status = str(resultado.solver.termination_condition)
@@ -226,7 +228,7 @@ def _criar_solver(config, highs):
     if hasattr(solver, "update_config"):
         solver.update_config.treat_fixed_vars_as_params = False
     configurar_log_solver(solver, highs)
-    opcoes["run_crossover"] = "choose"
+
     return solver
 
 def _verificar_gpu_nvidia(threads, log):
@@ -342,7 +344,7 @@ def _resolver(sistema, saidas, highs, inviabilidades):
 
     for componente in list(m.component_objects(Constraint, active=True)):
 
-        if componente.local_name in ("medicao_corte", "medicao_vert_turbina"):
+        if componente.local_name in ("medicao_corte", "medicao_vert_turbina", "limite_volume_fcf"):
             continue  # Definição de custo, ativa em todos os PLs e sem folga.
 
         numero = 1 if direto else _etapa_componente(componente.local_name)
@@ -439,8 +441,7 @@ def _resolver(sistema, saidas, highs, inviabilidades):
     print(f"Objetivo (x1000 R$): {objetivo:.12g} | {rotulo}: {ajustes}", file=highs)
     mensagem("OK", "Despacho ótimo com folgas." if manter_folgas else "Despacho ótimo sem folgas.")
     campo(rotulo, ajustes)
-    campo(rotulo, ajustes)
     campo("Custo imediato", f"{formatar_numero(custo_imediato)} mil R$")
-    campo("Custo futuro", f"{formatar_numero(custo_futuro)} mil R$")
-    campo("Penalidades", f"{formatar_numero(penalidades)} mil R$")
-    campo("Função objetivo", f"{formatar_numero(objetivo)} mil R$")
+    campo("Custo futuro",   f"{formatar_numero(custo_futuro)} mil R$")
+    campo("Penalidades",    f"{formatar_numero(penalidades)} mil R$")
+    campo("Função objetivo",f"{formatar_numero(objetivo)} mil R$")

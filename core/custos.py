@@ -8,7 +8,12 @@ from .diagnostico import ALVO_MINIMO_ESCALA
 
 def create_future_cost_constraint(model, sist):
 
-    considerar_transito = sist["config"].get("HABILITA_FCF_AGUA_TRANSITO", False)
+    usinas = sist["cortes"]["uhe"]
+    ultima_hora = model.T.last()
+
+    considerar_transito = sist["config"].get("HABILITA_FCF_ABATIMENTO_VIAGEM", False)
+
+    ajustar_coef = sist["config"].get("HABILITA_FCF_AJUSTE_COEF", False)
 
     def volume_transito(m, uhe):
         if not considerar_transito:
@@ -47,8 +52,6 @@ def create_future_cost_constraint(model, sist):
                 )
         )
 
-    usinas = sist["cortes"]["uhe"]
-    ultima_hora = model.T.last()
     model.future_cost = pyo.ConstraintList()
     
     # Arquivo e variável em mil R$. Dividir a linha inteira mantém o peso da FCF
@@ -67,24 +70,40 @@ def create_future_cost_constraint(model, sist):
         if not all(type(x) in (int, float) and isfinite(x) for x in (corte["rhs"], *corte["coef"])):
             raise ValueError(f"FCF, corte {codigo}: intercepto e coeficientes devem ser reais finitos")
        
-        termos = [(uhe, coef) for uhe, coef in zip(usinas, corte["coef"])
-                  if coef and model.volmax[uhe] != model.volmin[uhe]]
-        
-        # Em outros decks, limitar a divisão para não tornar um termo pequeno
-        # desprezível para o solver. O coeficiente da própria FCF é 1.
-       
+        termos = []
+
+        for uhe, coef in zip(usinas, corte["coef"]):
+
+            if model.volmax[uhe] == model.volmin[uhe]:
+                continue
+
+            if ajustar_coef:
+                coef = -0.001 if 0 <= coef < 0.001 else coef
+
+            if coef != 0:
+                termos.append((uhe, coef))
+
+        # Escalonamento numérico do corte.
+
         menor_coef = min((abs(coef) for _, coef in termos), default=1.0)
         escala_corte = max(1.0, min(10_000.0, menor_coef / ALVO_MINIMO_ESCALA))
-      
+
         parcela_volume = sum(
             (coef / escala_corte) * (
-                (model.v_fcf[uhe] if considerar_transito else model.v[uhe, ultima_hora]) - model.volmin[uhe]
+                (model.v_fcf[uhe] if considerar_transito  and coef <= 0 else model.v[uhe, ultima_hora])
+                - model.volmin[uhe]
             )
             for uhe, coef in termos
         )
-        
-        linha = model.future_cost.add(model.fcf_mil / escala_corte >= corte["rhs"] / escala_corte + parcela_volume)
+
+        linha = model.future_cost.add(
+            model.fcf_mil / escala_corte
+            >= corte["rhs"] / escala_corte + parcela_volume
+        )
+
         model.escalas_fcf[linha.index()] = escala_corte
+
+ 
     return model
 
 def create_objective(model, penalidades):

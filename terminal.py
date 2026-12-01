@@ -35,13 +35,13 @@ def mensagem(rotulo, texto):
 
 
 def campo(nome, valor):
-    print(f"  {nome:<20} {valor}", flush=True)
+    print(f"  {nome:<24} {valor}", flush=True)
 
 
 def cabecalho(config, saidas):
     print(destaque("≡SINCRO≡ - Simulador Individualizado e Cronológico da Operação",
                    "1;96", sys.stdout))
-    campo("Versão:", "Pré-Produção")
+    campo("Versão", "Pré-Produção")
     campo("Estudo", config["NOME_ESTUDO"])
     campo("Modo", "Validação" if config.get("MODO_VALIDACAO") else "Despacho completo")
     campo("Sequência de execução", config.get("SEQUENCIA_EXECUCAO", "SEQUENCIAL"))

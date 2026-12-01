@@ -221,31 +221,27 @@ def report(m,config, outpath = "./Saidas"):
     df_cmo = pd.DataFrame(cmo_rows)
     df_cmo.to_excel(f"{outpath}/cmo.xlsx", index=False)
 
-    # Relatorio de valor da agua
+    # Relatório de valor da água
+
     va_rows = []
 
-    if config["HABILITA_META_VARM"]:
-        for i in m.uhe:
+    for i in m.uhe:
+        for t in m.T:
 
-            dual = dual_em_reais(m.hydro_target[i])
+            dual = dual_em_reais(m.hydro_bal[i, t])
 
             valor_agua = -dual if dual is not None else None
 
             va_rows.append({
                 "uhe": i,
-                "volume_final": pyo.value(m.v[i, m.T.last()]),
-                "volume_meta": pyo.value(m.v_meta[i]),
-                "dual_meta": dual,
+                "hora": t,
+                "volume": pyo.value(m.v[i, t]),
+                "volume_minimo": pyo.value(m.volmin[i]),
+                "volume_maximo": pyo.value(m.volmax[i]),
+                "dual_balanco": dual,
                 "valor_agua": valor_agua,
                 "unidade_marginal": "R$/hm³"
             })
-
-        df_va = pd.DataFrame(va_rows)
-
-        df_va.to_excel(
-            f"{outpath}/valor_agua.xlsx",
-            index=False
-        )
 
     # Relatorio de balanço
     rows = []
