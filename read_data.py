@@ -103,9 +103,41 @@ def report(m,config, outpath = "./Saidas"):
     mercados_uhe = {}
     for (u, _), s in mercado_grupo.items():
         mercados_uhe.setdefault(u, set()).add(s)
+    
     def dual_em_reais(linha):
         dual = getattr(m, "dual", {}).get(linha)
         return None if dual is None else 1000 * getattr(m, "fatores_duais", {}).get(linha, 1) * dual
+
+    def valor_agua(uhe, t):
+        dual = dual_em_reais(m.hydro_bal[uhe, t])
+        return -dual if dual is not None else None
+
+    def valor_agua_transito(uhe):
+        if hasattr(m, "limite_volume_fcf"):
+            if uhe in m.limite_volume_fcf:
+                dual = dual_em_reais(m.limite_volume_fcf[uhe])
+                return -dual if dual is not None else None
+        return 0.0
+
+    def oportunidade_agua(uhe, t):
+
+        origem = valor_agua(uhe, t)
+        destino = jusantes.get(uhe)
+        jusante = 0.0
+
+        if destino is not None:
+
+            chegada = t + timedelta(hours=m.tviag[uhe, destino])
+
+            if chegada in m.T:
+                jusante = valor_agua(destino, chegada)
+            else:
+                jusante = valor_agua_transito(destino)
+
+        if origem is None or jusante is None:
+            return None
+
+        return origem - jusante
 
     for i in m.uhe:
         mercados = mercados_uhe.get(i, set())
@@ -129,18 +161,17 @@ def report(m,config, outpath = "./Saidas"):
                             for campo, mw in ((f"capacidade_sub_{sub}", cap_grupo),
                                               (f"geracao_sub_{sub}", pyo.value(m.gh_maq[i,g,t]))):
                                 oferta[campo] = oferta.get(campo, 0) + mw
+                
                 # Dual do balanço mede a variação de custo por hm³ adicional.
                 # O uso local perde água na origem e a entrega à próxima UHE.
-                origem = dual_em_reais(m.hydro_bal[i,t])
-                destino = jusantes.get(i)
-                jus = 0
-                if destino is not None:
-                    chegada = t + timedelta(hours=m.tviag[i,destino])
-                    if chegada in m.T:
-                        jus = dual_em_reais(m.hydro_bal[destino,chegada])
-                valor = jus - origem if origem is not None and jus is not None else None
-                oferta.update(produtibilidade_mw_por_m3s=rho, capacidade_hidro_mw=capacidade,
-                              agua_oportunidade_rs_hm3=valor)
+                
+                oferta.update(
+                                produtibilidade_mw_por_m3s=rho,
+                                capacidade_hidro_mw=capacidade,
+                                valor_agua_rs_hm3=valor_agua(i, t),
+                                agua_oportunidade_rs_hm3=oportunidade_agua(i, t)
+                )
+
             hidro_rows.append({
                 "uhe": i,
                 "submercado": next(iter(mercados)) if len(mercados) == 1 else None,
@@ -230,18 +261,74 @@ def report(m,config, outpath = "./Saidas"):
 
             dual = dual_em_reais(m.hydro_bal[i, t])
 
-            valor_agua = -dual if dual is not None else None
-
             va_rows.append({
                 "uhe": i,
                 "hora": t,
                 "volume": pyo.value(m.v[i, t]),
+                "volume_util": pyo.value(m.v[i, t] - m.volmin[i]),
                 "volume_minimo": pyo.value(m.volmin[i]),
                 "volume_maximo": pyo.value(m.volmax[i]),
                 "dual_balanco": dual,
-                "valor_agua": valor_agua,
+                "valor_agua": valor_agua(i, t),
+                "custo_oportunidade": oportunidade_agua(i, t),
                 "unidade_marginal": "R$/hm³"
             })
+    
+    df_va = pd.DataFrame(va_rows)
+
+    # Relatório das condições terminais.
+
+    terminal_rows = []
+    ultima_hora = m.T.last()
+
+    for i in m.uhe:
+
+        volume_final = pyo.value(m.v[i, ultima_hora])
+
+        volume_transito = (
+            pyo.value(m.v_transito[i])
+            if hasattr(m, "v_transito") else 0.0
+        )
+
+        volume_fcf = (
+            pyo.value(m.v_fcf[i])
+            if hasattr(m, "v_fcf") and i in m.v_fcf
+            else None
+        )
+
+        dual_meta = (
+            dual_em_reais(m.hydro_target[i])
+            if hasattr(m, "hydro_target") else None
+        )
+
+        volume_meta = (
+            pyo.value(m.v_meta[i] + m.volmin[i])
+            if hasattr(m, "hydro_target") else None
+        )
+
+        terminal_rows.append({
+            "uhe": i,
+            "volume_final": volume_final,
+            "volume_minimo": pyo.value(m.volmin[i]),
+            "volume_maximo": pyo.value(m.volmax[i]),
+            "volume_transito": volume_transito,
+            "volume_fcf": volume_fcf,
+            "volume_meta": volume_meta,
+            "valor_agua_final": valor_agua(i, ultima_hora),
+            "valor_agua_transito": valor_agua_transito(i),
+            "custo_marginal_meta": dual_meta,
+            "unidade_marginal": "R$/hm³"
+        })
+
+    df_terminal = pd.DataFrame(terminal_rows)
+
+    with pd.ExcelWriter(f"{outpath}/valor_agua.xlsx") as writer:
+
+        df_va.to_excel(writer, sheet_name="Horario", index=False)
+
+        df_terminal.to_excel(
+            writer, sheet_name="Terminal", index=False
+        )
 
     # Relatorio de balanço
     rows = []

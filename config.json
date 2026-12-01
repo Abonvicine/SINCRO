@@ -1,7 +1,7 @@
 {
     "NOME_ESTUDO": "Estudo de teste pré-produção",
     "PER_INI": "01/01/2026 00:00",
-    "PER_FIM": "07/01/2026 23:00",
+    "PER_FIM": "01/01/2026 23:00",
     "MODO_VALIDACAO": false,
     "SEQUENCIA_EXECUCAO": "DIRETO",
     "SOLVER":"appsi_highs",

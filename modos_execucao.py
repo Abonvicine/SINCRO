@@ -423,8 +423,17 @@ def _resolver(sistema, saidas, highs, inviabilidades):
             print(f"Engolimento após etapa {numero}: desvio máximo {desvio:.6g} m³/s, "
                   f"{len(novos)} limites atualizados.", file=highs, flush=True)
 
-    if isinstance(solver, Highs) and hasattr(m, "hydro_bal"):
-        m.dual.update(solver.get_duals(list(m.hydro_bal.values())))
+        if isinstance(solver, Highs):
+
+            linhas = list(m.hydro_bal.values())
+
+            if hasattr(m, "limite_volume_fcf"):
+                linhas.extend(
+                    r for r in m.limite_volume_fcf.values()
+                    if r.active
+                )
+
+            m.dual.update(solver.get_duals(linhas))
     
     parcelas = _gerar_relatorios(m, config, saidas)
     
@@ -441,7 +450,7 @@ def _resolver(sistema, saidas, highs, inviabilidades):
     print(f"Objetivo (x1000 R$): {objetivo:.12g} | {rotulo}: {ajustes}", file=highs)
     mensagem("OK", "Despacho ótimo com folgas." if manter_folgas else "Despacho ótimo sem folgas.")
     campo(rotulo, ajustes)
-    campo("Custo imediato", f"{formatar_numero(custo_imediato)} mil R$")
-    campo("Custo futuro",   f"{formatar_numero(custo_futuro)} mil R$")
-    campo("Penalidades",    f"{formatar_numero(penalidades)} mil R$")
-    campo("Função objetivo",f"{formatar_numero(objetivo)} mil R$")
+    campo("Custo imediato", f"{formatar_numero(custo_imediato):>18} mil R$")
+    campo("Custo futuro", f"{formatar_numero(custo_futuro):>18} mil R$")
+    campo("Penalidades", f"{formatar_numero(penalidades):>18} mil R$")
+    campo("Função objetivo", f"{formatar_numero(objetivo):>18} mil R$")
