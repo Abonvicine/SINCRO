@@ -188,20 +188,26 @@ def _criar_solver(config, highs):
     
     if "GAP_CONVERGENCIA" in config:
         gap = config["GAP_CONVERGENCIA"]
+
+        opcoes["ipm_optimality_tolerance"] = gap
         opcoes["optimality_tolerance"] = gap
 
         if config.get("METODO_LP") == "gpu_nvidia":
             # O HiGHS também verifica os resíduos primais e duais a 1e-7.
             opcoes["pdlp_optimality_tolerance"] = min(gap, 1e-7)
         else:
-            opcoes["ipm_optimality_tolerance"] = gap
-            opcoes["primal_feasibility_tolerance"] = max(gap, 1e-6)
-            opcoes["dual_feasibility_tolerance"] = max(gap, 1e-6)
+            opcoes["primal_feasibility_tolerance"] = gap
+            opcoes["dual_feasibility_tolerance"] = gap
+
+            opcoes["primal_residual_tolerance"] = gap
+            opcoes["dual_residual_tolerance"] = gap
+
+            opcoes["kkt_tolerance"] = gap
             
     opcoes["threads"] = config["NUMERO_THREADS"]
     opcoes["presolve"] = "choose"
     opcoes["parallel"] = "choose"
-    opcoes["crossover"] = "choose" if config["HABILITA_CROSSOVER"] else "off"
+    opcoes["run_crossover"] = ("choose" if config["HABILITA_CROSSOVER"] else "off")
     
     if hasattr(solver, "update_config"):
         solver.update_config.treat_fixed_vars_as_params = False
@@ -376,7 +382,12 @@ def _resolver(sistema, saidas, highs, inviabilidades):
                       folgas_operativas=value(m.pen_slack), folgas_fisicas=value(m.pen_fisica),
                       objetivo_rs=value(m.obj) * 1000)
             
-            ajustes = aplicar_relaxacoes(m, partial(registrar_ajuste, inviabilidades, numero), manter_folgas=manter_folgas)
+            ajustes = aplicar_relaxacoes(
+                m, 
+                partial(registrar_ajuste, inviabilidades, numero), 
+                manter_folgas=manter_folgas,
+                tolerancia=config["PRECISAO_NUMERICA"]
+            )
         
         if not direto and numero < len(etapas) and hasattr(m, "qmax_maq"):
             novos, desvio = recalcular_limites(m)

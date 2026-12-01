@@ -192,15 +192,8 @@ def aplicar_relaxacoes(m, registrar_ajuste, tolerancia=1e-7, manter_folgas=False
             if manter_folgas:
                 registrar_ajuste(r, desvio, custo, limite, limite)
                 continue
-            
 
-            registrar_ajuste(r, desvio, custo, limite)
-            
-            familia = r.parent_component().local_name
-            
-            if familia in ("hydro_bal", "power_bal"):
-                chave = (familia, r.index())
-                m.ajustes_balancos[chave] = m.ajustes_balancos.get(chave, 0) + desvio
+            # Incorporando relaxações
             
             if igualdade:
                 inf = sup = realizado
@@ -208,7 +201,15 @@ def aplicar_relaxacoes(m, registrar_ajuste, tolerancia=1e-7, manter_folgas=False
                 sup = arredondar_superior(realizado)
             else:
                 inf = arredondar_inferior(realizado)
-                    
+            
+            registrar_ajuste(r, desvio, custo, limite)  
+            
+            familia = r.parent_component().local_name
+
+            if familia in ("hydro_bal", "power_bal"):
+                chave = (familia, r.index())
+                m.ajustes_balancos[chave] = m.ajustes_balancos.get(chave, 0) + desvio
+
         if not manter_folgas:
             _definir_linha(r, inf, corpo, sup, escala)
     
