@@ -7,6 +7,7 @@ from .evaporacao import criar_evaporacao
 from .parametros import create_params
 from .restricoes import create_electrical_constraints, create_hydro_constraints
 from .variaveis import create_var
+from .sae import criar_sae, sae_habilitado
 
 """Montagem do problema de despacho para um sistema já carregado."""
 
@@ -24,6 +25,11 @@ def build(sist):
     create_sets(model, sist)
     create_params(model, sist)
     create_var(model, sist)
+    if sae_habilitado(config):
+        criar_sae(model, sist.get("sae", {}))
+    else:
+        criar_sae(model, {})
+        model.sae_desligado = pyo.Expression(expr=0)
     if config.get("HABILITA_EVAPORACAO", True):
         criar_evaporacao(model, sist)
     else:

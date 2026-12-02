@@ -6,6 +6,8 @@ const caseViews = {
   ocorrencias: "Inviabilidades", arquivos: "Arquivos do caso", usinas: "Cadastro de usinas"
 };
 const mixFields = [
+  ["injecao_sae","Injeção do SAE","#348048"], ["carga_sae","Carga do SAE","#ad731b"],
+  ["consumo_bombas","Bombeamento","#806540"],
   ["gh","Hidráulica","#2275ae"], ["gt","Térmica","#d90050"],
   ["ren","Renovável","#16a58a"], ["interc_net","Intercâmbio líquido","#8774bb"],
   ["deficit","Déficit","#ed9c36"], ["folga_energia_adicionada","Energia adicionada","#62c4ec"],
@@ -345,7 +347,8 @@ function drawMix(host,sources,entity,start,end,fields,showDemand){
       const layers=fields.map(([key])=>{
         const raw=get(key);
         if(raw==null)return null;
-        const v=key==="folga_energia_retirada"?-raw:raw;
+        const consumo=["folga_energia_retirada","carga_sae","consumo_bombas"].includes(key);
+        const v=consumo?-raw:raw;
         const base=v>=0?pos:neg;if(v>=0)pos+=v;else neg+=v;
         return [base,base+v];
       });

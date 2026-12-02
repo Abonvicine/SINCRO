@@ -2,6 +2,32 @@
 
 O status `infeasible` indica que o solver comprovou inviabilidade. Limite de tempo, interrupção e falha numérica são registrados com o status próprio. O despacho usa a demanda, as afluências e a oferta renovável entre `PER_INI` e `PER_FIM`, incluindo as duas horas extremas. O modo de validação limita esse intervalo às primeiras 12 horas. Para as defluências históricas, o modelo conserva a janela anterior a `PER_INI` correspondente ao maior tempo de viagem cadastrado, incluindo a hora inicial.
 
+## Armazenamento elétrico
+
+Em `config.json`, `HABILITA_SAE` controla a participação das baterias. Com `true` (padrão), o despacho considera as unidades de `sistema/sae.yaml`. Com `false`, o estudo ignora o cadastro, considera zero a contribuição de `SAE(código)` nas restrições elétricas e gera o balanço sem carga ou injeção das baterias.
+
+O capítulo 13 do Manual de Metodologia do DESSEM 22 (pp. 97–98, equações 13.1–13.4) representa cada bateria por um estoque de energia e duas potências contínuas. O SIRIUS usa a representação por submercado da seção 7.3. A duração de cada estágio é uma hora. [Manual de Metodologia do DESSEM 22](referencias/DESSEM_ManualMetodologia_22.pdf)
+
+| Grandeza | Cálculo no despacho |
+|---|---|
+| Energia ao fim da hora (MWh) | Energia inicial da hora + (carga − descarga bruta) × 1 h |
+| Injeção na rede (MW) | Descarga bruta × eficiência de descarga |
+| Despacho líquido (MW) | Injeção na rede − carga. Um valor negativo indica consumo. |
+
+O arquivo `sistema/sae.yaml` contém o cadastro físico e a condição inicial do SAE. Os limites operativos da seção III.30 do Manual do Usuário do DESSEM 22 (pp. 139–140) ficam na aba `LIM` de `Dados de Entrada/limites_sae.xlsx`. Cada linha informa o código do SAE (`COD`), a primeira e a última hora de vigência (`DATA_I` e `DATA_F`, datas do Excel, ambas inclusivas), a `UNIDADE` e os valores mínimo e máximo (`LINF` e `LSUP`). Use `MWh` ou `%` da capacidade; na unidade percentual, digite 50 para indicar 50%. A faixa se aplica ao estoque ao fim de cada hora. Fora das vigências, o estoque pode variar de zero à capacidade cadastrada. Para uma reserva terminal, use a última hora nos dois campos de data.
+
+O despacho minimiza o custo do sistema com o SAE no balanço do submercado. A conservação do estoque permanece ativa em todas as etapas de solução. As equações contínuas do manual admitem carga e descarga simultâneas, inclusive quando dissipar energia ajuda a acomodar excedentes. O relatório expõe as duas potências para que essa operação seja identificável. Em restrições elétricas declaradas no projeto, `SAE(código)` representa a injeção líquida em MW.
+
+Na view, **Armazenamento elétrico** apresenta o despacho e o estoque horário por unidade a partir de `sae.xlsx`. O **Balanço energético** agrega carga e injeção por submercado e para o SIN. Na curva **Oferta e demanda**, a demanda atendida pelas demais fontes incorpora o consumo líquido do SAE.
+
+### Dimensionamento do SAE Nordeste para o LRCAP 2026
+
+O cadastro do submercado 3 representa uma oferta de 30 MW no ponto de medição individual (PMI), com início de suprimento em 1º de agosto de 2028, contrato de 15 anos e bonificação locacional de 0%. O horizonte de janeiro de 2026 do projeto pode ser usado como cenário de carga para o dimensionamento. A data contratual é uma premissa comercial.
+
+O dimensionamento adota 136 MWh úteis, retirada máxima de 34 MW e eficiência de ciclo de 90%, incluindo as perdas até o PMI. A unidade entrega 30,6 MW líquidos durante quatro horas (122,4 MWh), frente aos 120 MWh da oferta. Com 24 MW de carga, recupera todo o estoque em 5 h 40 min. No teste isolado de 24 horas com o modelo do projeto, a bateria partiu vazia, carregou 136 MWh nas primeiras seis horas e entregou 30,6 MW em cada uma das quatro horas de acionamento, encerrando o dia vazia.
+
+Os 136 MWh representam capacidade útil a manter ao longo do contrato. O projeto executivo deve dimensionar a capacidade instalada inicial e as reposições conforme as curvas de degradação do fabricante. Adota-se conversor com funcionalidade *grid-forming* disponível inclusive em espera. A comprovação do desempenho dinâmico, da conexão, do licenciamento e, para o produto nacional 2028 A, do conteúdo local depende dos equipamentos, do ponto de conexão e da documentação do empreendimento. [Informe e documentos de referência da EPE](https://www.epe.gov.br/pt/leiloes-de-energia/leiloes/leilao-de-reserva-de-capacidade-na-forma-de-potencia-armazenamento-2026)
+
 ## Controles em config.json
 
 ### Revisão do código do despacho

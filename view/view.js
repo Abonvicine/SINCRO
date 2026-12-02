@@ -4,9 +4,13 @@ const reports = {
   cmo: ["Custo marginal", "cmo.xlsx", "Submercado"],
   hidro: ["Hidrelétricas", "hidro.xlsx", "UHE"],
   termicas: ["Termelétricas", "termicas.xlsx", "UTE"],
+  sae: ["Armazenamento elétrico", "sae.xlsx", "SAE"],
   intercambio: ["Intercâmbios", "intercambio.xlsx", "Fluxo"]
 };
 const metrics = {
+  despacho_sae:["Despacho líquido do SAE","MW"], carga_sae:["Carga do SAE","MW"],
+  descarga_bruta:["Descarga antes das perdas","MW"], injecao_sae:["Injeção do SAE na rede","MW"],
+  energia_inicial:["Energia no início da hora","MWh"], energia_final:["Energia no fim da hora","MWh"],
   vert_turbina_m3s:["Vertimento equivalente pela turbina","m³/s"],
   consumo_bombas:["Consumo de bombeamento","MW"], qmax_eng:["Engolimento máximo","m³/s"],
   fph_exata_mw:["Produção hidráulica exata","MW"], produtibilidade_mw_por_m3s:["Produtibilidade","MW/(m³/s)"],
@@ -124,11 +128,19 @@ async function changeReport() {
     if (!a && !b) {options($("metric"),[],String);options($("entity"),[],String);throw Error("Relatório ausente. Escolha uma pasta com "+reports[report][1]+".");}
     const keys = [...new Set([...(a?.columns||[]),...(b?.columns||[])])].filter(k=>report!=="balanco" || k!=="cmo");
     const entities = [...new Set([...Object.keys(a?.groups||{}),...Object.keys(b?.groups||{})])].sort((x,y)=>x.localeCompare(y,"pt-BR",{numeric:true}));
+    if(report==="sae" && !entities.length){
+      options($("metric"),[],String);options($("entity"),[],String);
+      throw Error("Nenhum SAE considerado nos estudos selecionados.");
+    }
     if(report==="balanco" && entities.length)entities.unshift("SIN");
     options($("metric"), keys, k=>metricInfo(k)[0]);
     options($("entity"), entities, k=>{
       if(k==="SIN" && report==="balanco")return "SIN · Todos os submercados";
       if(info[2] in plants)return plantLabel(info[2],k);
+      if(report==="sae"){
+        const sub=a?.submercados?.[k] ?? b?.submercados?.[k];
+        return "SAE "+k+(sub?" · "+(markets[sub] || "Submercado "+sub):"");
+      }
       return report==="balanco" || report==="cmo" ? (markets[k] || "Submercado "+k) : k;
     });
     refresh();

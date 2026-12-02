@@ -344,8 +344,8 @@ def _resolver(sistema, saidas, highs, inviabilidades):
 
     for componente in list(m.component_objects(Constraint, active=True)):
 
-        if componente.local_name in ("medicao_corte", "medicao_vert_turbina", "limite_volume_fcf"):
-            continue  # Definição de custo, ativa em todos os PLs e sem folga.
+        if componente.local_name in ("medicao_corte", "medicao_vert_turbina", "limite_volume_fcf", "sae_balanco"):
+            continue  # Definições de custo e conservação do estoque SAE ficam ativas e sem folga.
 
         numero = 1 if direto else _etapa_componente(componente.local_name)
         grupos[numero].append(componente)

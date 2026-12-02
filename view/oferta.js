@@ -36,7 +36,7 @@ function montarOferta(hora, disponivel, dados, terminais, fatorLegado, sub, clas
   percorrer("balanco",(id,get)=>{
     const carga=get("demanda"), bombas=get("consumo_bombas");
     if(carga==null) demandaCompleta=false;
-    else demanda+=carga+(bombas??0);
+    else demanda+=carga+(bombas??0)-(get("despacho_sae")??0);
     if(bombas==null) avisos.add("Consumo das bombas ausente na carga exibida.");
     const ren=get("ren"), corte=get("curtail");
     bloco("Renovável",markets[id] || id,disponivel ? (ren==null || corte==null ? null : ren+corte) : ren,0);
@@ -827,7 +827,7 @@ async function mostrarOferta(estudo, host, token) {
       "Na curva regional, os recebimentos " +
       "entram pelo fluxo despachado e pelo CMO da origem " +
       "na hora. A demanda inclui carga, bombeamento " +
-      "e exportações."
+      "e exportações, acrescidas da carga do SAE e descontadas as injeções do SAE."
     )
   );
 

@@ -61,7 +61,7 @@ def _balanco_eletrico(m):
         oferta = m.gh_sub[sub, t] + m.gt_sub[sub, t] + m.itc_net[sub, t]
         if sub in m.real:
             return (oferta + m.ren_tot[sub, t] + m.df[sub, t] - m.demand_bomb_tot[sub, t]
-                    == m.demanda[sub, t])
+                    + sum(m.sae_liquido[i, t] for i in m.sae_sub[sub]) == m.demanda[sub, t])
         return oferta == 0
 
     m.itc_net = pyo.Expression(m.sub, m.T, rule=intercambio)

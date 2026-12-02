@@ -11,6 +11,7 @@ import utils
 from core.jusante import diagnostico_canal
 from core.fpha import diagnostico_fpha
 from core.engolimento import limite_aplicado
+from core.sae import sae_habilitado
 
 def parse_yaml(yaml_file):
     with open(yaml_file, encoding="utf-8") as f:
@@ -373,6 +374,21 @@ def report(m,config, outpath = "./Saidas"):
             writer, sheet_name="Terminal", index=False
         )
 
+    # Estoque no fim do estágio e potências nos dois lados das perdas de descarga.
+    colunas_sae = ["sae", "submercado", "hora", "energia_inicial", "energia_final", "carga_sae",
+                   "descarga_bruta", "injecao_sae", "despacho_sae"]
+    registros_sae = []
+    for sub in m.real:
+        for i in m.sae_sub[sub] if hasattr(m, "sae_sub") else ():
+            anterior = pyo.value(m.sae_inicial[i])
+            for t in m.T:
+                final = pyo.value(m.sae_energia[i, t])
+                registros_sae.append((i, sub, t, anterior, final, pyo.value(m.sae_carga[i, t]),
+                                      pyo.value(m.sae_descarga[i, t]), pyo.value(m.sae_injecao[i, t]),
+                                      pyo.value(m.sae_liquido[i, t])))
+                anterior = final
+    pd.DataFrame(registros_sae, columns=colunas_sae).to_excel(Path(outpath) / "sae.xlsx", index=False)
+
     # Relatorio de balanço
     rows = []
 
@@ -388,6 +404,9 @@ def report(m,config, outpath = "./Saidas"):
             curtail = pyo.value(m.ren_max_tot[s,t]) - ren
             demanda = pyo.value(m.demanda[s,t])
             demanda_liq = demanda - ren
+            unidades = m.sae_sub[s] if hasattr(m, "sae_sub") else ()
+            carga_sae = sum(pyo.value(m.sae_carga[i, t]) for i in unidades)
+            injecao_sae = sum(pyo.value(m.sae_injecao[i, t]) for i in unidades)
 
             cmo = dual_em_reais(m.power_bal[s,t])
 
@@ -401,6 +420,9 @@ def report(m,config, outpath = "./Saidas"):
                 "interc_net": interc,
                 "deficit": deficit,
                 "demanda": demanda,
+                "carga_sae": carga_sae,
+                "injecao_sae": injecao_sae,
+                "despacho_sae": injecao_sae - carga_sae,
                 "consumo_bombas": pyo.value(m.demand_bomb_tot[s,t]) if hasattr(m,"demand_bomb_tot") else 0,
                 "curtail": curtail,
                 "demanda_liq": demanda_liq,
@@ -440,6 +462,24 @@ def ler_limites(caminho, declaracoes):
         if inferior is not None and superior is not None and inferior > superior:
             raise ValueError(f"{origem}: LINF maior que LSUP")
         limites[codigo].append((inicio.to_pydatetime(), fim.to_pydatetime(), inferior, superior))
+    return limites
+
+
+def ler_limites_sae(caminho, cadastro):
+    """Lê os limites do estoque ao fim de cada hora da vigência."""
+    colunas = ["COD", "DATA_I", "DATA_F", "UNIDADE", "LINF", "LSUP"]
+    tabela = pd.read_excel(caminho, sheet_name="LIM", usecols=colunas).dropna(how="all")
+    limites = {codigo: [] for codigo in cadastro}
+    for indice, linha in tabela.iterrows():
+        codigo = linha["COD"]
+        origem = f"{caminho.name}, linha {indice + 2}"
+        if isinstance(codigo, bool) or codigo not in cadastro:
+            raise ValueError(f"{origem}: código SAE desconhecido ({codigo}).")
+        inicio, fim = linha["DATA_I"], linha["DATA_F"]
+        if not all(isinstance(d, datetime) and pd.notna(d) for d in (inicio, fim)):
+            raise ValueError(f"{origem}: DATA_I e DATA_F devem ser datas do Excel.")
+        limites[codigo].append(dict(INICIO=inicio, FIM=fim, UNIDADE=linha["UNIDADE"],
+                                    MIN=linha["LINF"], MAX=linha["LSUP"]))
     return limites
 
 
@@ -505,6 +545,15 @@ def carregar_sistema(pasta, config, saidas=Path("Saidas")):
         for chave, nome in arquivos_yaml.items()
     }
     sistema["penalidades"] = ler_penalidades(pasta / "sistema" / "penalidades.yaml")
+    arquivo_sae = pasta / "sistema" / "sae.yaml"
+    cadastro_sae = parse_yaml(arquivo_sae) if sae_habilitado(config) and arquivo_sae.exists() else None
+    sistema["sae"] = {} if cadastro_sae is None else cadastro_sae
+    if sistema["sae"]:
+        arquivo_limites = entradas / "limites_sae.xlsx"
+        if arquivo_limites.exists() or not all("LIMITES" in d for d in sistema["sae"].values()):
+            limites = ler_limites_sae(arquivo_limites, sistema["sae"])
+            for codigo, dados in sistema["sae"].items():
+                dados["LIMITES"] = limites[codigo]
     if config.get("HABILITA_POLI_JUSANTE", False):
         sistema["poli_jusante"] = parse_yaml(pasta / "sistema" / "poli_jusante.yaml")
     if config["PROD_HIDR"] == "FPHA":

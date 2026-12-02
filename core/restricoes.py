@@ -10,7 +10,7 @@ HIDRAULICAS = {
     "VARM": "v", "QTUR": "u", "QVER": "s", "QDES": "dv",
     "QBOM": "b", "QDEF": "qd", "GHID": "gh",
 }
-ELETRICAS = {"GERH": "gh", "GERT": "gt", "INT": "itc"}
+ELETRICAS = {"GERH": "gh", "GERT": "gt", "INT": "itc", "SAE": "sae_liquido"}
 OPERADORES = {
     ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
     ast.Div: operator.truediv, ast.Pow: operator.pow,
@@ -37,6 +37,8 @@ def _expressao_horaria(texto, model, componentes):
             if (no.keywords or len(no.args) != numero_indices
                     or not all(isinstance(i, ast.Constant) and type(i.value) is int for i in no.args)):
                 raise ValueError(f"{nome} requer {numero_indices} índice(s) inteiro(s)")
+            if nome == "SAE" and hasattr(model, "sae_desligado"):
+                return lambda t: model.sae_desligado
             componente = getattr(model, componentes[nome])
             indices = tuple(i.value for i in no.args)
             return lambda t: componente[indices + (t,)]
