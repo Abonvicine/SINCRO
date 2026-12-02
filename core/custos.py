@@ -138,7 +138,9 @@ def create_objective(model, penalidades):
     m.pen_vert = pyo.Expression(expr=penalidades["VERTIMENTO"] * sum(m.s[i, t] for i in m.uhe for t in m.T))
     m.pen_turb = pyo.Expression(expr=penalidades.get("TURBINAMENTO", 0) * pyo.quicksum(m.u.values()))
     m.pen_vert_turbina = pyo.Expression(expr=0)
-    
+    m.pen_sae = pyo.Expression(expr=penalidades.get("MOVIMENTACAO_SAE", 0.01) * (pyo.quicksum(m.sae_carga.values()) + pyo.quicksum(m.sae_descarga.values()))
+)
+
     if hasattr(m, "vert_turbina"):
         preco = penalidades.get("VERTIMENTO_TURBINA", 0.05)
         if not isfinite(preco) or preco <= 0:

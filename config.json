@@ -14,7 +14,7 @@
     "PROD_HIDR":"FPHA",
     "REUTILIZAR_CORTES_FPHA": true,
     "HABILITA_UNSI": true,
-    "HABILITA_SAE": true,
+    "HABILITA_SAE": false,
     "HABILITA_EVAPORACAO": true,
     "HABILITA_PERDAS_HIDRAULICAS": true,
     "HABILITA_ENGOLIMENTO_MAXIMO": true,

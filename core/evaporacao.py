@@ -1,4 +1,5 @@
-"""Evaporação líquida do reservatório"""
+
+"""Evaporação líquida do reservatório."""
 
 from calendar import monthrange
 from math import isfinite
@@ -7,75 +8,179 @@ from numbers import Real
 from numpy.polynomial.polynomial import polyder, polyval
 import pyomo.environ as pyo
 
+
 def criar_evaporacao(m, sist):
     """Aproxima a área por uma única reta em torno do armazenamento inicial."""
+
     area_ref = {}
     derivada_area = {}
     limites = {}
-    ativas = [u for u in m.uhe if sist["uhe_init"][u].get("HABILITA_EVAPORACAO", True)]
+
+    ativas = [
+        u for u in m.uhe
+        if sist["uhe_init"][u].get("HABILITA_EVAPORACAO", True)
+    ]
+
+    # Linearização da área dos reservatórios.
+
     for uhe in ativas:
+
         cadastro = sist["uhe"][uhe]
-        for campo in (f"{prefixo}{i}" for prefixo in ("PCV", "PAC") for i in range(5)):
+
+        for campo in (
+            f"{prefixo}{i}"
+            for prefixo in ("PCV", "PAC")
+            for i in range(5)
+        ):
             if not isinstance(cadastro.get(campo), Real) or not isfinite(cadastro[campo]):
-                raise ValueError(f"sistema/cadastro_uhe.yaml, UHE {uhe}: {campo} ausente ou inválido")
+                raise ValueError(
+                    f"sistema/cadastro_uhe.yaml, UHE {uhe}: "
+                    f"{campo} ausente ou inválido"
+                )
+
         pcv = [cadastro[f"PCV{i}"] for i in range(5)]
         pac = [cadastro[f"PAC{i}"] for i in range(5)]
+
         inicial = m.volmin[uhe] + m.v_util[uhe]
+
         cota = polyval(inicial, pcv)
         area = polyval(cota, pac)
-        inclinacao = polyval(cota, polyder(pac)) * polyval(inicial, polyder(pcv))
+
+        inclinacao = (
+            polyval(cota, polyder(pac))
+            * polyval(inicial, polyder(pcv))
+        )
+
         if not isfinite(area) or not isfinite(inclinacao):
-            raise ValueError(f"UHE {uhe}: geometria de evaporação inválida no volume inicial")
-        # Calibração antes do despacho: preserva a área de referência e limita
-        # a inclinação somente se a extrapolação produzir área negativa.
+            raise ValueError(
+                f"UHE {uhe}: geometria de evaporação "
+                "inválida no volume inicial"
+            )
+
+        # Calibração da linearização para evitar áreas negativas
+        # dentro dos limites operativos originais do reservatório.
+
         area = max(0.0, area)
-        vmin, vmax = m.volmin[uhe], m.volmax[uhe]
+
+        vmin = m.volmin[uhe]
+        vmax = m.volmax[uhe]
+
         if inicial > vmin:
-            inclinacao = min(inclinacao, area / (inicial - vmin))
+            inclinacao = min(
+                inclinacao,
+                area / (inicial - vmin)
+            )
+
         if inicial < vmax:
-            inclinacao = max(inclinacao, -area / (vmax - inicial))
+            inclinacao = max(
+                inclinacao,
+                -area / (vmax - inicial)
+            )
+
         area_ref[uhe] = float(area)
         derivada_area[uhe] = float(inclinacao)
-        extremos = [area + inclinacao * (v - inicial) for v in (m.volmin[uhe], m.volmax[uhe], inicial)]
+
+        extremos = [
+            area + inclinacao * (v - inicial)
+            for v in (vmin, vmax, inicial)
+        ]
+
         limites[uhe] = min(extremos), max(extremos)
 
-    m.area_evap_ref = pyo.Param(m.uhe, initialize=area_ref, default=0.0, within=pyo.Reals)
-    m.darea_evap_dv = pyo.Param(m.uhe, initialize=derivada_area, default=0.0, within=pyo.Reals)
-    # 1 mm sobre 1 km² = 1000 m³. Dividir pelas horas do mês e por 3,6 dá m³/s.
+    # Parâmetros da área linearizada.
+
+    m.area_evap_ref = pyo.Param(
+        m.uhe,
+        initialize=area_ref,
+        default=0.0,
+        within=pyo.NonNegativeReals
+    )
+
+    m.darea_evap_dv = pyo.Param(
+        m.uhe,
+        initialize=derivada_area,
+        default=0.0,
+        within=pyo.Reals
+    )
+
+    # Conversão dos coeficientes mensais de evaporação.
+    # 1 mm sobre 1 km² corresponde a 1000 m³.
+
     fatores = {}
+
     for ano, mes in sorted({(t.year, t.month) for t in m.T}):
+
         horas_mes = 24 * monthrange(ano, mes)[1]
+
         for uhe in ativas:
+
             coef = sist["uhe"][uhe].get(f"EVAPM{mes}")
+
             if not isinstance(coef, Real) or not isfinite(coef):
-                raise ValueError(f"UHE {uhe}: coeficiente EVAPM{mes} inválido")
+                raise ValueError(
+                    f"UHE {uhe}: coeficiente EVAPM{mes} inválido"
+                )
+
             fatores[uhe, ano, mes] = coef / (3.6 * horas_mes)
 
+    # Vazão mínima evaporada para diagnóstico de inviabilidades.
+
     m.qevap_min_mes = {
-        chave: min(fator * max(0.0, area) for area in limites[chave[0]])
+        chave: min(
+            fator * max(0.0, area)
+            for area in limites[chave[0]]
+        )
         for chave, fator in fatores.items()
     }
-    m.sinal_evap_mes = {k: (1 if f > 0 else -1) for k, f in fatores.items()
-                        if f != 0 and limites[k[0]][1] > 0}
+
+    # Sinal da evaporação líquida mensal.
+
+    m.sinal_evap_mes = {
+        chave: (1 if fator > 0 else -1)
+        for chave, fator in fatores.items()
+        if fator != 0 and limites[chave[0]][1] > 0
+    }
+
+    # Área linearizada em função do volume médio do estágio.
 
     def area_linear(m, uhe, t):
+
         inicial = m.volmin[uhe] + m.v_util[uhe]
-        anterior = inicial if t == m.T.first() else m.v[uhe, m.T.prev(t)]
+
+        anterior = (
+            inicial
+            if t == m.T.first()
+            else m.v[uhe, m.T.prev(t)]
+        )
+
         media = (anterior + m.v[uhe, t]) / 2
-        return m.area_evap_ref[uhe] + m.darea_evap_dv[uhe] * (media - inicial)
+
+        return (
+            m.area_evap_ref[uhe]
+            + m.darea_evap_dv[uhe] * (media - inicial)
+        )
+
+    # Vazão evaporada em m³/s.
 
     def vazao_evaporada(m, uhe, t):
+
         fator = fatores.get((uhe, t.year, t.month), 0.0)
+
         return fator * area_linear(m, uhe, t) if fator else 0.0
 
-    periodos = [(u, t) for u in ativas for t in m.T if (u, t.year, t.month) in m.sinal_evap_mes]
+    # Expressão linear da evaporação.
 
-    def limites_vazao(m, u, t):
-        return (0, None) if m.sinal_evap_mes[u, t.year, t.month] > 0 else (None, 0)
+    m.qevap_calculada = pyo.Expression(
+        m.uhe,
+        m.T,
+        rule=vazao_evaporada
+    )
 
-    m.evaporacao_efetiva = pyo.Var(periodos, bounds=limites_vazao)
-    m.qevap_calculada = pyo.Expression(m.uhe, m.T, rule=vazao_evaporada)
-    m.equacao_evaporacao = pyo.Constraint(periodos, rule=lambda m, u, t:
-        m.evaporacao_efetiva[u, t] == m.qevap_calculada[u, t])
-    m.qevap = pyo.Expression(m.uhe, m.T, rule=lambda m, u, t:
-        m.evaporacao_efetiva[u, t] if (u, t) in m.evaporacao_efetiva else m.qevap_calculada[u, t])
+    # Evaporação diretamente incorporada ao balanço hídrico,
+    # sem variáveis auxiliares ou restrições de igualdade.
+
+    m.qevap = pyo.Expression(
+        m.uhe,
+        m.T,
+        rule=lambda m, u, t: m.qevap_calculada[u, t]
+    )

@@ -33,7 +33,7 @@ def arredondar_linha(corpo, escala, repn=None):
 
 FISICAS = {
     "hydro_bal": 1 / 0.0036, "vol_limits": 1 / 0.0036, "hydro_target": 1 / 0.0036,
-    "power_bal": 1, "equacao_evaporacao": 1, "potencia_fpha": 1,
+    "power_bal": 1, "potencia_fpha": 1,
     "limite_grupo_fpha": 1, "limites_fpha": 1,
     "gt_limits": 1, "oferta_renovavel": 1, "limites_bomba": 1,
     "q_limits": 1, "limite_ger_eng": 1,

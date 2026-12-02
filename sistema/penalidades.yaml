@@ -10,8 +10,8 @@ VERTIMENTO_TURBINA: 0.05      # Adicional em R$/((m³/s)·h) sobre a vazão exce
 DESVIO: 0.10                  # R$/((m³/s)·h)
 INTERCAMBIO: 0.02             # R$/MWh transportado em cada sentido
 CORTE_RENOVAVEL: 0.005        # R$/MWh disponível e cortável
+MOVIMENTACAO_SAE: 0.002       # R$/MWh movimentado na bateria
 
 # Custos específicos das folgas nos PLs de relaxação.
 VIOLACAO_FPHA: 85000          # R$/MWh acima de um plano de produção
-VIOLACAO_EVAPORACAO: 9900     # R$/((m³/s)·h) de erro em qualquer sentido
 VIOLACAO_META_VOLUME: 6000    # R$/hm³ aquém da meta final
