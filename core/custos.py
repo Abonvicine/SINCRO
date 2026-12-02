@@ -8,13 +8,6 @@ from .diagnostico import ALVO_MINIMO_ESCALA
 
 def create_future_cost_constraint(model, sist):
 
-    usinas = sist["cortes"]["uhe"]
-    ultima_hora = model.T.last()
-
-    considerar_transito = sist["config"].get("HABILITA_FCF_ABATIMENTO_VIAGEM", False)
-
-    ajustar_coef = sist["config"].get("HABILITA_FCF_AJUSTE_COEF", False)
-
     def volume_transito(m, uhe):
         if not considerar_transito:
             return 0.0
@@ -25,31 +18,65 @@ def create_future_cost_constraint(model, sist):
             for h in range(int(m.tviag[origem, uhe]))
         )
 
+    def volume_equivalente(uhe, coef):
+
+        if model.volmax[uhe] == model.volmin[uhe]:
+            return model.v_fcf[uhe]
+
+        if considerar_transito and coef <= 0:
+            return model.v_fcf[uhe] - model.volmin[uhe]
+
+        return model.v[uhe, ultima_hora] - model.volmin[uhe]
+
+   
+    
+    # Variaveis, conjuntos de acoplamento e opções.
+
+    usinas = sist["cortes"]["uhe"]
+    ultima_hora = model.T.last()
+    considerar_transito = sist["config"].get("HABILITA_FCF_ABATIMENTO_VIAGEM", False)
+    ajustar_coef = sist["config"].get("HABILITA_FCF_AJUSTE_COEF", False)
+
     model.v_transito = pyo.Expression(
         model.uhe,
         rule=volume_transito
     )
+    
+    reservatorios = { uhe for uhe in usinas if model.volmax[uhe] > model.volmin[uhe] }
+
+    fio_dagua = { uhe for uhe in usinas if model.volmax[uhe] == model.volmin[uhe]}
+
+    fio_dagua_transito = { uhe for uhe in fio_dagua
+        if considerar_transito and any(
+            model.tviag[origem, uhe] > 0
+            for origem in model.uhe_mont[uhe]
+        )
+    }
 
     if considerar_transito:
 
-        reservatorios = [
-            uhe for uhe in usinas
-            if model.volmax[uhe] > model.volmin[uhe]
-        ]
-
         model.v_fcf = pyo.Var(
-            reservatorios,
+            sorted(reservatorios | fio_dagua_transito),
             domain=pyo.NonNegativeReals,
-            bounds=lambda m, uhe: (0, m.volmax[uhe])
+            bounds=lambda m, uhe: (
+                0,
+                m.volmax[uhe] if uhe in reservatorios else None
+            )
         )
 
+        def limite_volume_fcf(m, uhe):
+
+            if uhe in fio_dagua_transito:
+                return m.v_fcf[uhe] == m.v_transito[uhe]
+
+            return m.v_fcf[uhe] <= (
+                m.v[uhe, ultima_hora]
+                + m.v_transito[uhe]
+            )
+
         model.limite_volume_fcf = pyo.Constraint(
-            reservatorios,
-            rule=lambda m, uhe:
-                m.v_fcf[uhe] <= (
-                    m.v[uhe, ultima_hora]
-                    + m.v_transito[uhe]
-                )
+            model.v_fcf.index_set(),
+            rule=limite_volume_fcf
         )
 
     model.future_cost = pyo.ConstraintList()
@@ -74,7 +101,7 @@ def create_future_cost_constraint(model, sist):
 
         for uhe, coef in zip(usinas, corte["coef"]):
 
-            if model.volmax[uhe] == model.volmin[uhe]:
+            if uhe in fio_dagua and uhe not in fio_dagua_transito:
                 continue
 
             if ajustar_coef:
@@ -88,11 +115,8 @@ def create_future_cost_constraint(model, sist):
         menor_coef = min((abs(coef) for _, coef in termos), default=1.0)
         escala_corte = max(1.0, min(10_000.0, menor_coef / ALVO_MINIMO_ESCALA))
 
-        parcela_volume = sum(
-            (coef / escala_corte) * (
-                (model.v_fcf[uhe] if considerar_transito  and coef <= 0 else model.v[uhe, ultima_hora])
-                - model.volmin[uhe]
-            )
+        parcela_volume = pyo.quicksum(
+            (coef / escala_corte) * volume_equivalente(uhe, coef)
             for uhe, coef in termos
         )
 

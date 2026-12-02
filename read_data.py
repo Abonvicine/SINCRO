@@ -84,6 +84,48 @@ def vazoes(path):
 
 
 def report(m,config, outpath = "./Saidas"):
+
+    def produtibilidade_marginal(uhe, t, rho, fpha):
+
+        from math import isfinite
+
+        if not fpha:
+            return rho
+
+        numerador = 0.0
+        denominador = 0.0
+
+        cortes = m.cortes_fpha[str(uhe)]["planos"]
+        escalas = getattr(m, "escalas_duais_fpha", {})
+
+        for k, (_, _, cq, _) in enumerate(cortes):
+
+            linha = m.limites_fpha[uhe, k, t]
+
+            if not linha.active:
+                continue
+
+            dual = m.dual.get(linha)
+
+            if dual is None or not isfinite(dual):
+                return None
+
+            escala = escalas.get(linha.index(), 1.0)
+
+            peso = -1000.0 * dual / escala
+
+            if peso < -1e-7:
+                return None
+
+            if peso > 1e-7:
+                numerador += peso * cq
+                denominador += peso
+
+        if denominador <= 0:
+            return None
+
+        return numerador / denominador
+
     ajustes = dict(getattr(m, "ajustes_balancos", {}))
     for chave, (corpo, limite) in getattr(m, "balancos_relaxados", {}).items():
         ajustes[chave] = pyo.value(corpo) - limite
@@ -167,6 +209,7 @@ def report(m,config, outpath = "./Saidas"):
                 
                 oferta.update(
                                 produtibilidade_mw_por_m3s=rho,
+                                produtibilidade_marginal_fpha=produtibilidade_marginal(i, t, rho, fpha),
                                 capacidade_hidro_mw=capacidade,
                                 valor_agua_rs_hm3=valor_agua(i, t),
                                 agua_oportunidade_rs_hm3=oportunidade_agua(i, t)

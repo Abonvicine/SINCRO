@@ -131,6 +131,13 @@ def abrir_folgas(m, sistema, componentes=None):
             escala = (_fator_escala(repn) if nome.startswith(("RE_", "RH_"))
                       or nome in ("limites_fpha", "limite_grupo_fpha") else 1)
             
+            if nome == "limites_fpha":
+
+                if not hasattr(m, "escalas_duais_fpha"):
+                    m.escalas_duais_fpha = {}
+
+                m.escalas_duais_fpha[r.index()] = escala
+                            
             if nome in ("q_limits", "limite_ger_eng") and r.index() in getattr(m, "limite_eng_local", ()):
                 
                 # As secantes mudam entre PLs. A mesma expressão nomeada alimenta
@@ -156,6 +163,43 @@ def abrir_folgas(m, sistema, componentes=None):
     m.pen_slack.set_value(m.pen_slack.expr + pyo.quicksum(parcelas[False]))
     m.pen_fisica.set_value(m.pen_fisica.expr + pyo.quicksum(parcelas[True]))
 
+def verificar_viabilidade(m, tolerancia=1e-8):
+
+    violacoes = []
+
+    for r in m.component_data_objects(
+        pyo.Constraint, active=True
+    ):
+
+        corpo = pyo.value(r.body)
+
+        inferior = (
+            pyo.value(r.lower)
+            if r.has_lb() else -math.inf
+        )
+
+        superior = (
+            pyo.value(r.upper)
+            if r.has_ub() else math.inf
+        )
+
+        desvio = max(
+            inferior - corpo,
+            corpo - superior,
+            0.0
+        )
+
+        if desvio > tolerancia:
+            violacoes.append((r.name, desvio))
+
+    violacoes.sort(key=lambda x: x[1], reverse=True)
+
+    print(f"Restrições violadas: {len(violacoes)}")
+
+    for nome, desvio in violacoes[:20]:
+        print(f"{nome}: {desvio:.12e}")
+
+    return violacoes
 
 def aplicar_relaxacoes(m, registrar_ajuste, tolerancia=1e-7, manter_folgas=False):
 

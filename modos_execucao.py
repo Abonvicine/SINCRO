@@ -8,7 +8,7 @@ from pyomo.environ import Constraint, SolverFactory, Suffix, value
 
 from core import model
 from core.engolimento import atualizar_limites_locais, recalcular_limites
-from core.diagnostico import FISICAS, abrir_folgas, aplicar_relaxacoes, faltas_em_cabeceiras
+from core.diagnostico import FISICAS, abrir_folgas, aplicar_relaxacoes, verificar_viabilidade, faltas_em_cabeceiras
 import read_data
 from energia import manter_processamento
 from terminal import campo, mensagem
@@ -416,6 +416,8 @@ def _resolver(sistema, saidas, highs, inviabilidades):
                 manter_folgas=manter_folgas,
                 tolerancia=config["PRECISAO_NUMERICA"]
             )
+
+            verificar_viabilidade(m)
         
         if not direto and numero < len(etapas) and hasattr(m, "qmax_maq"):
             novos, desvio = recalcular_limites(m)
@@ -432,6 +434,13 @@ def _resolver(sistema, saidas, highs, inviabilidades):
                     r for r in m.limite_volume_fcf.values()
                     if r.active
                 )
+
+            if numero == len(etapas):
+                if hasattr(m, "limites_fpha"):
+                    linhas.extend(
+                        r for r in m.limites_fpha.values()
+                        if r.active
+                    )
 
             m.dual.update(solver.get_duals(linhas))
     

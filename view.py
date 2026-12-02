@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent
 REPORTS = {
     "balanco": ("balanco_submercado.xlsx", "submercado", ("demanda", "gh", "gt", "ren", "deficit", "curtail", "interc_net", "demanda_liq", "consumo_bombas", "folga_energia_adicionada", "folga_energia_retirada", "cmo")),
     "cmo": ("cmo.xlsx", "submercado", ("cmo",)),
-    "hidro": ("hidro.xlsx", "uhe", ("ghidro", "volume", "qtur", "qvert", "qinc", "qmont", "qdesv", "qbomb", "quso", "qevap", "qevap_calculada", "folga_evaporacao", "folga_agua_adicionada", "folga_agua_retirada", "qmax_eng", "fph_exata_mw", "produtibilidade_mw_por_m3s", "capacidade_hidro_mw", "agua_oportunidade_rs_hm3", "vert_turbina_m3s")),
+    "hidro": ("hidro.xlsx", "uhe", ("ghidro", "volume", "qtur", "qvert", "qinc", "qmont", "qdesv", "qbomb", "quso", "qevap", "qevap_calculada", "folga_evaporacao", "folga_agua_adicionada", "folga_agua_retirada", "qmax_eng", "fph_exata_mw", "produtibilidade_mw_por_m3s","produtibilidade_marginal_fpha", "capacidade_hidro_mw", "agua_oportunidade_rs_hm3", "vert_turbina_m3s")),
     "termicas": ("termicas.xlsx", "ute", ("geracao", "disponibilidade", "inflexibilidade", "cvu")),
     "intercambio": ("intercambio.xlsx", "fluxo", ("valor",)),
     "fpha": ("hidro.xlsx", "uhe", ("fph_exata_mw", "fpha_envoltoria_mw", "ghidro", "desvio_envoltoria_mw",
