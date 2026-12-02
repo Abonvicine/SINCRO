@@ -204,22 +204,22 @@ def _criar_solver(config, highs):
     
     if "GAP_CONVERGENCIA" in config:
         gap = config["GAP_CONVERGENCIA"]
+        tol_primal = config["TOL_VIABILIDADE_PRIMAL"]
+        tol_dual = config["TOL_VIABILIDADE_DUAL"]
 
         opcoes["ipm_optimality_tolerance"] = gap
         opcoes["optimality_tolerance"] = gap
 
+        opcoes["primal_feasibility_tolerance"] = tol_primal
+        opcoes["dual_feasibility_tolerance"] = tol_dual
+
+        opcoes["primal_residual_tolerance"] = tol_primal
+        opcoes["dual_residual_tolerance"] = tol_dual
+
         if config.get("METODO_LP") == "gpu_nvidia":
             # O HiGHS também verifica os resíduos primais e duais a 1e-7.
             opcoes["pdlp_optimality_tolerance"] = min(gap, 1e-7)
-        else:
-            opcoes["primal_feasibility_tolerance"] = gap
-            opcoes["dual_feasibility_tolerance"] = gap
-
-            opcoes["primal_residual_tolerance"] = gap
-            opcoes["dual_residual_tolerance"] = gap
-
-            opcoes["kkt_tolerance"] = gap
-            
+         
     opcoes["threads"] = config["NUMERO_THREADS"]
     opcoes["presolve"] = "choose"
     opcoes["parallel"] = "choose"
@@ -414,10 +414,10 @@ def _resolver(sistema, saidas, highs, inviabilidades):
                 m, 
                 partial(registrar_ajuste, inviabilidades, numero), 
                 manter_folgas=manter_folgas,
-                tolerancia=config["PRECISAO_NUMERICA"]
+                tolerancia=config["TOL_RELAXACAO"]
             )
 
-            verificar_viabilidade(m)
+            verificar_viabilidade(m,tolerancia=config["TOL_VIABILIDADE_PRIMAL"])
         
         if not direto and numero < len(etapas) and hasattr(m, "qmax_maq"):
             novos, desvio = recalcular_limites(m)

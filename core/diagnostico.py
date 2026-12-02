@@ -1,6 +1,7 @@
 """Folgas contínuas e transferência dos desvios para os limites do próximo PL."""
 import math
 from math import floor, log2
+from terminal import mensagem
 
 import pyomo.environ as pyo
 from pyomo.repn import generate_standard_repn
@@ -194,10 +195,7 @@ def verificar_viabilidade(m, tolerancia=1e-8):
 
     violacoes.sort(key=lambda x: x[1], reverse=True)
 
-    print(f"Restrições violadas: {len(violacoes)}")
-
-    for nome, desvio in violacoes[:20]:
-        print(f"{nome}: {desvio:.12e}")
+    mensagem("AVISO",f"Violações residuais após relaxação: {len(violacoes)}")
 
     return violacoes
 

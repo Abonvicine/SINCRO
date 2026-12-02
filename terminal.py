@@ -47,8 +47,11 @@ def cabecalho(config, saidas):
     campo("Sequência de execução", config.get("SEQUENCIA_EXECUCAO", "SEQUENCIAL"))
     campo("Período configurado", f"{config['PER_INI']} a {config['PER_FIM']}")
     campo("Solver", f"{config['SOLVER']}  |  PL: {config.get('METODO_LP', 'hipo')}  |  Threads: {config['NUMERO_THREADS']}")
-    campo("Gap de convergência", config.get("GAP_CONVERGENCIA", "Padrão do solver"))
-    campo("Precição numérica", config.get("PRECISAO_NUMERICA", "Padrão do solver"))
+    campo("Gap de convergência", config["GAP_CONVERGENCIA"])
+    campo("Precisão numérica", config["PRECISAO_NUMERICA"])
+    campo("Viabilidade primal", config["TOL_VIABILIDADE_PRIMAL"])
+    campo("Viabilidade dual", config["TOL_VIABILIDADE_DUAL"])
+    campo("Tolerância de relaxação", config["TOL_RELAXACAO"])
     campo("Saídas", saidas.resolve())
     for ativo, titulo in ((True, "Habilitado"), (False, "Desabilitado")):
         itens = [k.removeprefix("HABILITA_") for k, v in config.items()

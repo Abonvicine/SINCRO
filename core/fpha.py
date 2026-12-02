@@ -47,6 +47,7 @@ def preparar_laterais(m, sist):
 
 
 def dados_usina(m, sist, u):
+    
     cad = sist["uhe"][u]
     aux = sist["dados_fpha"]
     grupos = [(m.maq[u, i], m.qef[u, i], m.hef[u, i], m.potef[u, i])
@@ -55,13 +56,22 @@ def dados_usina(m, sist, u):
     meses = {t.month for t in m.T}
     serie = sist["mlt"].get(posto, [0] * 12)
     grade = aux["grade"].get(u)
+    
     if grade is None:
         raise ValueError(f"FPHA UHE {u}: falta discretização em dados_fpha.yaml")
     nv, nq = grade.get("nv"), grade.get("nq")
+    
     if type(nq) is not int or nq < 2 or type(nv) is not int or nv < 1:
         raise ValueError(f"FPHA UHE {u}: nv deve ser positivo e nq deve ser pelo menos 2")
-    if m.volmax[u] == m.volmin[u] and nv != 1:
-        raise ValueError(f"FPHA UHE {u}: o volume fixo requer nv=1")
+    
+    # Adequação da discretização ao cadastro operativo.
+    grade = grade.copy()
+
+    if m.volmax[u] == m.volmin[u]:
+        grade["nv"] = 1
+    else:
+        grade["nv"] = max(2, nv)
+    
     curva = getattr(m, "curvas_jus", {}).get(u)
     return dict(vmin=m.volmin[u], vmax=m.volmax[u], v0=m.volmin[u] + m.v_util[u],
                 pcv=list(m.pcv[u]), jusmed=m.jusmed[u], curva=curva,
