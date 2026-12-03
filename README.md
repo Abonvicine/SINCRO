@@ -5,7 +5,9 @@
 <h1 align="center">SINCRO</h1>
 <p align="center"><strong>Simulador Individualizado e Cronológico da Operação</strong></p>
 <p align="center">
-  <img src="https://img.shields.io/badge/status-pr%C3%A9--produ%C3%A7%C3%A3o-D90050" alt="Status: pré-produção">
+  <img src="https://img.shields.io/badge/status-Alpha-D90050" alt="Status: Alpha">
+  <a href="https://pypi.org/project/sincro/"><img src="https://img.shields.io/pypi/v/sincro?color=06234D" alt="Versão no PyPI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-Apache%202.0-06234D" alt="Licença Apache 2.0"></a>
   <img src="https://img.shields.io/badge/Python-3.10%2B-06234D" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/otimiza%C3%A7%C3%A3o-Pyomo%20%7C%20HiGHS-00A9F4" alt="Pyomo e HiGHS">
   <img src="https://img.shields.io/badge/resolu%C3%A7%C3%A3o-hor%C3%A1ria-06234D" alt="Resolução horária">
@@ -16,6 +18,7 @@
   <a href="#funcionalidades">Funcionalidades</a> ·
   <a href="#como-executar">Como executar</a> ·
   <a href="#resultados">Resultados</a> ·
+  <a href="#validação-da-versão-010">Validação</a> ·
   <a href="#roadmap">Roadmap</a>
 </p>
 
@@ -25,7 +28,9 @@ O **SINCRO** é um modelo computacional de otimização destinado à simulação
 
 Desenvolvido em Python, com o uso do [Pyomo](https://www.pyomo.org/) e do solver [HiGHS](https://highs.dev/), o modelo permite realizar estudos retrospectivos e prospectivos, avaliar cenários operativos e investigar a formação do custo marginal de operação (CMO) a partir de diferentes configurações físicas, econômicas e hidrológicas.
 
-O projeto é desenvolvido no contexto de pesquisa de mestrado e encontra-se em fase de **pré-produção e validação**. Não é um modelo oficial utilizado para a formação do PLD nem substitui os modelos empregados nos processos oficiais do setor elétrico brasileiro.
+O projeto é desenvolvido no contexto de pesquisa de mestrado e encontra-se em fase de **pré-produção e validação (Alpha)**. A primeira versão, **0.1.0**, foi publicada em 3 de dezembro de 2026 e está disponível no [PyPI](https://pypi.org/project/sincro/0.1.0/), com uma [pré-release correspondente no GitHub](https://github.com/Abonvicine/SINCRO/releases/tag/v0.1.0), sujeita à visibilidade do repositório.
+
+O SINCRO não é um modelo oficial utilizado para a formação do PLD nem substitui os modelos empregados nos processos oficiais do setor elétrico brasileiro.
 
 ## Funcionalidades
 
@@ -56,9 +61,47 @@ A otimalidade do segundo PL refere-se ao problema ajustado. As relaxações e os
 ### Pré-requisitos
 
 - Python 3.10 ou superior (ambiente de referência em Windows).
-- Pyomo, HiGHS (`highspy`), NumPy, pandas, PyYAML e openpyxl.
+- As dependências Python (Pyomo, HiGHS, NumPy, pandas, PyYAML, openpyxl e typing_extensions) são instaladas automaticamente pelo pip.
 - Dados cadastrais e séries de entrada compatíveis com o horizonte escolhido.
 - Versão do HiGHS compatível com o método de solução selecionado. O método HiPO foi utilizado nos testes de pré-produção.
+
+### Instalação pelo PyPI (recomendada)
+
+```bash
+python -m pip install sincro
+```
+
+Para instalar especificamente a versão 0.1.0:
+
+```bash
+python -m pip install sincro==0.1.0
+```
+
+Recomenda-se utilizar um ambiente virtual dedicado. No Windows PowerShell, por exemplo:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install sincro
+```
+
+Após a instalação, consulte os comandos disponíveis:
+
+```bash
+sincro --help
+```
+
+Em um diretório de trabalho sem um deck existente, o fluxo básico no Windows PowerShell é:
+
+```powershell
+sincro -template
+Expand-Archive -Path deck_modelo.zip -DestinationPath .
+sincro -run ./deck
+sincro -view ./deck/saidas
+```
+
+O deck modelo contém os arquivos necessários para o estudo de exemplo. A instalação pelo PyPI não exige acesso ao repositório de desenvolvimento. Caso o comando `sincro` não seja encontrado, verifique se o ambiente virtual está ativo ou se o diretório de executáveis do Python está no PATH. Se a ativação estiver bloqueada pela política do PowerShell, é possível chamar diretamente `.\.venv\Scripts\python.exe` e `.\.venv\Scripts\sincro.exe`.
 
 ### Instalação para desenvolvimento
 
@@ -82,6 +125,12 @@ No PowerShell, a ativação é feita com `.\.venv\Scripts\Activate.ps1`.
 
 Com esse ambiente ativo, o comando `sincro` fica disponível em qualquer diretório.
 
+Para executar os testes unitários na raiz do repositório:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
 ### Preparação do estudo
 
 Execute `sincro -template` no diretório onde deseja criar `deck_modelo.zip`. Extraia o ZIP para obter a pasta `deck/` com `config.json`, `entradas/` e `sistema/`. Execute `sincro -run "./deck"` para gerar as primeiras saídas. O comando de template preserva um ZIP de mesmo nome que já exista no destino.
@@ -96,7 +145,7 @@ Exemplo de um **trecho** de configuração (preserve os demais campos do arquivo
 {
     "NOME_ESTUDO": "Estudo de teste pré-produção",
     "PER_INI": "01/01/2026 00:00",
-    "PER_FIM": "07/01/2026 23:00",
+    "PER_FIM": "06/01/2026 23:00",
     "MODO_VALIDACAO": false,
     "SEQUENCIA_EXECUCAO": "DIRETO",
     "SOLVER": "appsi_highs",
@@ -137,9 +186,11 @@ SINCRO/
 ├── deck/
 │   ├── entradas/          # Séries temporais e condições iniciais
 │   ├── sistema/           # Cadastros, restrições, parâmetros e cortes da FCF
-│   ├── saidas/            # Resultados e logs do estudo
+│   ├── saidas/            # Resultados e logs do estudo (gerados na execução)
 │   └── config.json        # Configuração do estudo
 ├── assets/                # Identidade visual do projeto
+├── tests/                 # Testes unitários
+├── pyproject.toml         # Metadados, dependências e empacotamento
 └── main.py                # Execução do deck padrão pelo atalho do Windows
 ```
 
@@ -163,27 +214,40 @@ Os resultados são gravados na pasta `deck/saidas/` (ou `deck/saidas/validacao/`
 
 Os resultados econômicos devem ser interpretados de acordo com os dados e hipóteses do estudo. Em particular, o CMO calculado pelo SINCRO não equivale automaticamente ao PLD publicado pela CCEE. Estudos com dados verificados e previsão perfeita não são diretamente comparáveis à programação oficial ex ante sem compatibilizar as condições de simulação.
 
+## Validação da versão 0.1.0
+
+- 44 testes unitários aprovados.
+- Instalação em ambiente Python 3.10 independente e verificação da disponibilidade do HiGHS.
+- Execução completa de um estudo de 144 estágios horários com FPHA e FCF, com despacho ótimo do problema ajustado sem variáveis de folga, após três ajustes de restrições.
+- Geração do deck modelo e visualização dos resultados verificadas.
+- Publicação experimental no TestPyPI e instalação validada a partir do PyPI oficial, incluindo a disponibilidade do solver e a geração do deck modelo.
+
+O despacho completo foi testado em Windows, com Python 3.10, Pyomo 6.11.0 e HiGHS 1.16.1. Essas verificações demonstram o funcionamento do software no ambiente testado, mas não substituem a validação científica comparativa do modelo nem constituem homologação para uso operativo oficial.
+
 ## Roadmap
 
 - [x] Núcleo de despacho hidrotérmico individualizado e horário.
 - [x] Representação da FPHA, FCF e sistemas de armazenamento.
 - [x] Diagnóstico de inviabilidades e resolução em etapas.
+- [x] Empacotamento Python e interface de linha de comando (CLI).
+- [x] Testes unitários e distribuição versionada inicial (v0.1.0 — Alpha).
+- [x] Publicação inicial no PyPI e registro da pré-release no GitHub.
 - [ ] Consolidação da consistência cadastral, das restrições e da qualidade numérica.
 - [ ] Validação comparativa com os modelos oficiais e os dados de operação.
 - [ ] Automação da importação de decks DESSEM, incluindo cortes e restrições.
-- [x] Empacotamento Python e interface de linha de comando (CLI).
-- [ ] Documentação técnica, testes automatizados e distribuição versionada.
-- [ ] Integração entre GitHub Releases e PyPI para publicação da primeira versão estável.
+- [ ] Ampliação da documentação técnica e da cobertura dos testes.
+- [ ] Automação dos testes e do processo de publicação.
+- [ ] Consolidação da validação para a primeira versão estável.
 
 ## Pesquisa e colaboração
 
 O SINCRO é um projeto de pesquisa em desenvolvimento. Sugestões, discussões metodológicas e relatos de inconsistências são bem-vindos por meio dos recursos de colaboração do [repositório](https://github.com/Abonvicine/SINCRO), conforme as permissões de acesso concedidas.
 
-A referência bibliográfica definitiva, as condições de distribuição e a licença do software serão consolidadas antes da publicação oficial. A disponibilização deste README não constitui concessão de licença de uso do código ou da identidade visual.
+A versão 0.1.0 pode ser identificada pelo registro no [PyPI](https://pypi.org/project/sincro/0.1.0/) e pela [release v0.1.0](https://github.com/Abonvicine/SINCRO/releases/tag/v0.1.0). A referência bibliográfica definitiva e um identificador persistente (DOI) ainda serão consolidados.
 
 ## Licença
 
-O código-fonte do SINCRO é disponibilizado sob a licença Apache 2.0.
+O código-fonte do SINCRO é disponibilizado sob a [licença Apache 2.0](LICENSE).
 
 Copyright © 2026 Angelo Bonvicine.
 
@@ -191,7 +255,8 @@ O nome SINCRO, seu logotipo e sua identidade visual não estão abrangidos pela 
 
 Os dados e materiais provenientes de terceiros estão sujeitos às condições de utilização e distribuição estabelecidas por suas respectivas fontes.
 
-O SINCRO é um software de pesquisa independente, disponibilizado sem garantias, conforme os termos da licença.
+O SINCRO é um software de pesquisa independente, disponibilizado sem garantias, conforme os termos da licença. Consulte também o arquivo [NOTICE](NOTICE).
+
 ---
 
 <p align="center">
