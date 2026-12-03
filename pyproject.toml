@@ -1,19 +1,73 @@
+
 [build-system]
-requires = ["setuptools>=64"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "sincro"
 version = "0.1.0"
-description = "Simulador Individualizado e Cronologico da Operacao"
+description = "Simulador Individualizado e Cronológico da Operação do Sistema Interligado Nacional"
+readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["pyomo", "highspy", "numpy", "pandas", "pyyaml", "openpyxl"]
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+
+authors = [
+    { name = "Angelo Bonvicine" }
+]
+
+keywords = [
+    "sincro",
+    "energy",
+    "power-systems",
+    "hydrothermal",
+    "economic-dispatch",
+    "optimization",
+    "linear-programming",
+    "electricity-market",
+    "energy-planning",
+    "simulation"
+]
+
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Developers",
+    "Natural Language :: Portuguese (Brazilian)",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Scientific/Engineering :: Mathematics",
+    "Environment :: Console"
+]
+
+dependencies = [
+    "pyomo",
+    "highspy>=1.13.1",
+    "numpy",
+    "pandas",
+    "pyyaml",
+    "openpyxl"
+]
+
+[project.urls]
+Homepage = "https://github.com/Abonvicine/SINCRO"
+Repository = "https://github.com/Abonvicine/SINCRO"
+Issues = "https://github.com/Abonvicine/SINCRO/issues"
 
 [project.scripts]
 sincro = "sincro.cli:main"
 
 [tool.setuptools]
-packages = ["sincro", "sincro.conversores", "sincro.dados", "sincro.execucao", "core", "deck"]
+packages = [
+    "sincro",
+    "sincro.conversores",
+    "sincro.dados",
+    "sincro.execucao",
+    "core",
+    "deck"
+]
+
 include-package-data = false
 py-modules = []
 
