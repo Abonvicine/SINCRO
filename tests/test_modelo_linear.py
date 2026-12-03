@@ -120,3 +120,57 @@ class ModeloLinearTest(unittest.TestCase):
             self.assertAlmostEqual(
                 terminal.at[0, "custo_marginal_meta"], 12
             )
+
+
+    def test_dominio_dos_fluxos_por_sentido_e_deficit(self):
+        sist = dict(config=dict(PER_INI="01/01/2026 00:00", PER_FIM="01/01/2026 00:00",
+                                HABILITA_UNSI=False, PROD_HIDR="CONSTANTE"),
+                    tviag={}, uhe={}, uhe_init={}, ute_init={}, unsi={}, bomb={},
+                    sub={1: {"TIPO": "REAL"}, 2: {"TIPO": "REAL"}},
+                    interc={1: {"01>02": {"LIM": 0}}, 2: {"02>01": {"LIM": 125000}}})
+        m = pyo.ConcreteModel()
+        create_sets(m, sist)
+        create_var(m, sist)
+        hora = m.T.first()
+        self.assertEqual(m.itc[1, 2, hora].bounds, (0, 0))
+        self.assertEqual(m.itc[2, 1, hora].bounds, (0, 125000))
+        self.assertEqual(m.df[1, hora].bounds, (0, None))
+
+    def test_corte_fcf_exige_dimensao_e_coeficientes_finitos(self):
+        for coef, erro in [([1], "um coeficiente"), ([1, float("nan")], "reais finitos")]:
+            with self.subTest(coef=coef):
+                m = pyo.ConcreteModel()
+                m.T = pyo.RangeSet(1)
+                cortes = {"uhe": [1, 2], "cuts": {3: {"rhs": 0, "coef": coef}}}
+                with self.assertRaisesRegex(ValueError, erro):
+                    create_future_cost_constraint(m, {"cortes": cortes})
+
+    def test_cascata_com_usina_intermediaria_fora_do_estudo(self):
+        cadastro = {1: {"JUSANTE": 2}, 2: {"JUSANTE": 3}, 3: {"JUSANTE": 0}}
+        with TemporaryDirectory() as pasta:
+            destino = Path(pasta) / "cascatas.txt"
+            draw_upstreams(cadastro, [1, 3], destino)
+            self.assertEqual(destino.read_text(encoding="utf-8"), "1:\n1 (1) > 3 (3)\n\n")
+            cadastro[3]["JUSANTE"] = 1
+            with self.assertRaisesRegex(ValueError, "cabeceira"):
+                draw_upstreams(cadastro, [1, 3], destino)
+
+    def test_modo_de_producao_retirado(self):
+        with self.assertRaisesRegex(ValueError, "CONSTANTE ou FPHA"):
+            build({"config": {"PROD_HIDR": "LINEARIZADA"}})
+
+    def test_restricoes_cadastradas(self):
+        for expr, linear in (("2 * VARM(1) - VARM(1) / 3", True),
+                             ("VARM(1) ** 2", False), ("1 / VARM(1)", False)):
+            with self.subTest(expr=expr):
+                m = pyo.ConcreteModel()
+                m.T = pyo.Set(initialize=[1])
+                m.v = pyo.Var([1], m.T)
+                regras = {8: {"EXPR": expr}}
+                limites = {8: [(1, 1, 0, 10)]}
+                if linear:
+                    create_hydro_constraints(m, regras, limites)
+                    self.assertEqual(m.RH_8[1].body.polynomial_degree(), 1)
+                else:
+                    with self.assertRaisesRegex(ValueError, "RH 8: expressão não linear"):
+                        create_hydro_constraints(m, regras, limites)
