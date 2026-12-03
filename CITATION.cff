@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you use SINCRO in your research, please cite this software."
+title: "SINCRO - Simulador Individualizado e Cronológico da Operação"
+type: software
+authors:
+  - family-names: Bonvicine
+    given-names: Angelo
+    orcid: "https://orcid.org/0009-0006-1376-786X"
+version: "0.1.0"
+date-released: "2026-12-03"
+license: Apache-2.0
+repository-code: "https://github.com/Abonvicine/SINCRO"
+url: "https://pypi.org/project/sincro/"
+keywords:
+  - Hydrothermal dispatch
+  - Power systems
+  - Linear programming
+  - Energy optimization
+  - Brazilian interconnected power system
+  - Scientific computing
