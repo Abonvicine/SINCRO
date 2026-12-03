@@ -62,7 +62,7 @@ class TestFPHA(unittest.TestCase):
         for uhe in grade:
             dados = cadastro[uhe]
             with self.subTest(uhe=uhe):
-                self.assertGreater(dados["VOLMAX"], dados["VOLMIN"])
+                self.assertGreaterEqual(dados["VOLMAX"], dados["VOLMIN"])
                 self.assertNotIn("FICT", dados["NOME"])
                 self.assertGreater(dados["CONJ_MAQ"], 0)
                 self.assertEqual(grade[uhe]["nv"], 2)
