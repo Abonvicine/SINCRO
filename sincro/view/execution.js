@@ -2,7 +2,7 @@
 
 const caseViews = {
   execucao: "Resumo da execução", cascata: "Esquemático das usinas", custos: "Custos térmicos",
-  fpha: "Produção hidráulica · FPHA", agua: "Valor da água", curvaOferta: "Oferta e demanda", objetivo: "Função objetivo",
+  fpha: "Produção hidráulica · FPHA", agua: "Valor da água terminal", curvaOferta: "Oferta e demanda", objetivo: "Função objetivo",
   ocorrencias: "Inviabilidades", arquivos: "Arquivos do caso", usinas: "Cadastro de usinas"
 };
 const mixFields = [
@@ -119,7 +119,7 @@ async function showWaterValue(study, host, token){
   const panel=section("Armazenamento no fim do horizonte");
   host.append(panel);
   if(!file){
-    panel.append(node("p","valor_agua.xlsx ausente neste estudo. O despacho gera o relatório quando a meta de volume final está habilitada."));
+    panel.append(node("p","valor_agua.xlsx ausente neste estudo."));
     return;
   }
   let inicio=study.inicio;
@@ -140,20 +140,24 @@ async function showWaterValue(study, host, token){
   const [header=[],...rows]=await response.json();
   if(token!==generation)return;
   if(!rows.length){panel.append(node("p","A planilha não contém resultados por UHE."));return;}
-  const fields=["uhe","volume_final","volume_meta","dual_meta","valor_agua"];
+  const atual=header.includes("valor_agua_final");
+  const fields=atual?["uhe","volume_final","volume_minimo","volume_maximo","volume_transito","volume_fcf","volume_meta",
+    "valor_agua_final","valor_agua_transito","custo_marginal_meta"]:["uhe","volume_final","volume_meta","dual_meta","valor_agua"];
   const indices=fields.map(f=>header.indexOf(f));
   if(indices.includes(-1))throw Error("Cabeçalho incompatível em valor_agua.xlsx.");
   const unitIndex=header.indexOf("unidade_marginal");
   const units=new Set(rows.map(row=>row[unitIndex]));
   const unit=units.size===1 && rows[0][unitIndex];
-  panel.append(node("p","O valor da água é o oposto do dual da meta final. A meta usa o volume útil acima do mínimo da usina."));
+  if(atual)panel.append(node("p","O valor final da água corresponde ao valor do balanço hidráulico na última hora. O custo marginal da meta é exibido quando a meta se aplica."));
   if(!unit)panel.append(node("p","A unidade monetária não está identificada de forma uniforme na planilha. Os valores são exibidos como gravados."));
   const filters=node("div",null,"filters"), label=node("label","Buscar UHE"), search=node("input");
   search.type="search";search.placeholder="Código ou nome";
   label.append(search);filters.append(label);
   const results=node("div");
   panel.append(filters,results);
-  const headings=["UHE","Volume final total (hm³)","Meta de volume útil (hm³)",
+  const money=unit?" ("+unit+")":"";
+  const headings=atual?["UHE","Volume final (hm³)","Mínimo (hm³)","Máximo (hm³)","Em trânsito (hm³)","Volume FCF (hm³)","Meta total (hm³)",
+    "Valor final da água"+money,"Valor da água em trânsito"+money,"Custo marginal da meta"+money]:["UHE","Volume final total (hm³)","Meta de volume útil (hm³)",
     unit?"Dual da meta ("+unit+")":"Dual da meta",unit?"Valor da água ("+unit+")":"Valor da água"];
   const precision=new Intl.NumberFormat("pt-BR",{maximumSignificantDigits:9});
   const normalize=s=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
@@ -186,13 +190,17 @@ function solverOutput(stage){
     ["Tempo informado pelo HiGHS (s)",field(/^HiGHS run time\s*:[ \t]*(\S+)/mi)]
   ].filter(([,v])=>v!=null);
 }
+function objetivoMilReais(highs){
+  const match=[...highs.matchAll(/^Objetivo \((?:mil|x1000) R\$\):\s*([\d.e+-]+)/gmi)].at(-1);
+  return match?Number(match[1]):null;
+}
 function summaryView(host,{start,summary,error,events,highs}){
   const last=(regex)=>[...highs.matchAll(regex)].at(-1)?.[1];
   const latestStage=highs.split(/^=== .* ===\s*$/m).at(-1);
   const end=summary?.termino || latestStage.match(/^Término:\s*(\S+)/mi)?.[1];
   const comFolgas=summary?.com_folgas ?? ((summary?.etapa ?? summary?.tentativa)==="com_folgas");
   const state=error?"Erro":comFolgas && end==="optimal"?"Ótimo com folgas":outcomes[end] || end || "Sem término registrado";
-  const objective=last(/^Objetivo \(mil R\$\):\s*([\d.e+-]+)/gmi);
+  const objective=objetivoMilReais(highs);
   const attempts=events.filter(e=>e.evento==="etapa" || e.evento==="tentativa");
   const finalStage=summary?.etapa ?? summary?.tentativa;
   const recorded=attempts.at(-1);
@@ -414,9 +422,9 @@ async function showObjective(s,host,token){
       }
       return count?total:null;
     };
-    const objective=[...info.highs.matchAll(/^Objetivo \(mil R\$\):\s*([\d.e+-]+)/gmi)].at(-1);
+    const objective=objetivoMilReais(info.highs);
     amounts={termica:sumColumn(thermal,"custo_horario"),deficit:sumColumn(balance,"deficit")===0?0:null,
-      total:objective?Number(objective[1])*1000:null,
+      total:objective==null?null:objective*1000,
       folgas_fisicas:info.events.filter(e=>e.evento==="custo_folgas_fisicas").at(-1)?.valor_rs};
   }
   if(token!==generation)return;

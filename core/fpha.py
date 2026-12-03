@@ -7,7 +7,7 @@ from tempfile import NamedTemporaryFile
 import numpy as np
 import pyomo.environ as pyo
 from .jusante import cota_canal, nivel_reservatorio_jusante, volume_medio
-from terminal import mensagem
+from sincro.terminal import mensagem
 
 """Hiperplanos da função de produção hidrelétrica"""
 

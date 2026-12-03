@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta
 import unittest
 
-from modos_execucao import _reduzir_horizonte
+from sincro.execucao.modos_execucao import _reduzir_horizonte
 
 
 class HorizonteTest(unittest.TestCase):

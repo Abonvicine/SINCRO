@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Converte o OPERUH de um deck DESSEM em cadastro YAML e vigências XLSX do SIRIUS.
 
-Exemplo: python converter_restricoes.py deck.zip -o estudo
-O destino recebe sistema/restricoes_hidraulicas.yaml e Dados de Entrada/restricoes_hidraulicas.xlsx.
+Exemplo: python -m sincro.conversores.restricoes deck.zip -o estudo
+O destino recebe sistema/restricoes_hidraulicas.yaml e entradas/restricoes_hidraulicas.xlsx.
 --projeto seleciona o cadastro hidráulico e as modificações usados na conversão de unidades.
 """
 from __future__ import annotations
@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from itertools import groupby
 from pathlib import Path, PurePosixPath
+
 from tempfile import TemporaryDirectory
 
 import pandas as pd
@@ -28,10 +29,11 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.comments import Comment
 from openpyxl.styles import Font, PatternFill
 
-from converter_cortes import selecionar
+from sincro import DECK_PADRAO
+from sincro.conversores.cortes import selecionar
 
 HORA = timedelta(hours=1)
-PROJETO = Path(__file__).resolve().parent
+PROJETO = DECK_PADRAO
 VARIAVEIS = {1: "COTA", 2: "VU%", 3: "QTUR", 4: "QVER", 5: "QDES",
              6: "QDEF", 7: "GHID", 8: "QBOM", 9: "QAFL"}
 
@@ -207,7 +209,7 @@ class ForaDoCadastro(ValueError):
 def cadastro(projeto):
     def carregar(nome):
         return yaml.safe_load((projeto / "sistema" / nome).read_text(encoding="utf8"))
-    entradas = projeto / "Dados de Entrada"
+    entradas = projeto / "entradas"
     plantas = carregar("cadastro_uhe.yaml")
     config = json.loads((projeto / "config.json").read_text(encoding="utf8"))
     if config["HABILITA_MOD_HIDRO"]:
@@ -438,7 +440,7 @@ def converter(deck, saida=".", *, projeto=PROJETO, sobrescrever=False):
     """Lê uma pasta ou ZIP e devolve os caminhos do YAML e do XLSX publicados em saida."""
     deck, saida = Path(deck), Path(saida)
     nome = "restricoes_hidraulicas"
-    destinos = (saida/"sistema"/(nome+".yaml"), saida/"Dados de Entrada"/(nome+".xlsx"))
+    destinos = (saida/"sistema"/(nome+".yaml"), saida/"entradas"/(nome+".xlsx"))
     for destino in destinos:
         if destino.exists() and not sobrescrever:
             raise FileExistsError(f"{destino} já existe. Use --sobrescrever para substituí-lo.")

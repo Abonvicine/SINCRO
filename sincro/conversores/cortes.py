@@ -8,7 +8,7 @@ abatimentos, descontos ou transformação de unidades/referência de volume.
 Preserva os valores binários de RHS e pi_varm (double).
 
 Requer Python >= 3.10 e PyYAML (pip install pyyaml).
-Exemplo: python converter_cortes.py deck.zip --semana 1 -o cortes_decomp.yaml
+Exemplo: sincro -converter cortes deck.zip --semana 1 -o cortes_decomp.yaml
 """
 from __future__ import annotations
 
@@ -155,8 +155,7 @@ def ler_deck(caminho: Path) -> tuple[bytes, bytes]:
     raise ValueError("Informe uma pasta ou um deck ZIP válido.")
 
 
-def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+def configurar_argumentos(parser):
     parser.add_argument("deck", nargs="?", type=Path, help="Deck ZIP ou pasta")
     parser.add_argument("--mapcut", type=Path, help="Arquivo MAPCUT avulso")
     parser.add_argument("--cortdeco", "--cortedeco", type=Path, help="Arquivo CORTDECO avulso")
@@ -164,7 +163,9 @@ def main(argv=None) -> int:
     parser.add_argument("--no", type=int, help="Nó do estágio, se houver mais de um")
     parser.add_argument("-o", "--output", type=Path, default=Path("cortes_decomp.yaml"))
     parser.add_argument("--sobrescrever", action="store_true", help="Permite substituir YAML existente")
-    args = parser.parse_args(argv)
+
+
+def executar(args, parser):
     try:
         if args.deck is not None and args.mapcut is None and args.cortdeco is None:
             mb, cb = ler_deck(args.deck)
@@ -179,7 +180,7 @@ def main(argv=None) -> int:
             raise ValueError("Falha na validação de ida e volta do YAML.")
         args.output.parent.mkdir(parents=True, exist_ok=True)
         with args.output.open("w" if args.sobrescrever else "x", encoding="utf-8") as f:
-            f.write("# FCF de armazenamento (projeção v1); ver limitações em converter_cortes.py.\n")
+            f.write("# FCF de armazenamento (projeção v1); ver limitações em sincro.conversores.cortes.\n")
             f.write(f"# MAPCUT início {mapa.inicio.isoformat()}, estágio {args.semana}, nó {no}.\n")
             f.write(conteudo)
         print(f"[OK] YAML: {args.output.resolve()}")
@@ -197,6 +198,12 @@ def main(argv=None) -> int:
     except (OSError, ValueError, struct.error, zipfile.BadZipFile, yaml.YAMLError) as exc:
         print(f"[ERRO] {exc}", file=sys.stderr)
         return 1
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    configurar_argumentos(parser)
+    return executar(parser.parse_args(argv), parser)
 
 
 if __name__ == "__main__":

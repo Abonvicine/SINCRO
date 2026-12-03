@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import highspy
 import pyomo.environ as pyo
-from modos_execucao import HighsDespacho, _criar_solver, _parametros_execucao, _solucionar, _verificar_gpu_nvidia
+from sincro.execucao.modos_execucao import HighsDespacho, _criar_solver, _parametros_execucao, _solucionar, _verificar_gpu_nvidia
 
 
 class PartidaPLTest(unittest.TestCase):

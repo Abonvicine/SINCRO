@@ -1,7 +1,7 @@
 from functools import partial
 from datetime import datetime, timedelta
 from math import isfinite
-from pathlib import Path
+
 
 from pyomo.contrib.appsi.solvers import Highs
 from pyomo.environ import Constraint, SolverFactory, Suffix, value
@@ -9,10 +9,11 @@ from pyomo.environ import Constraint, SolverFactory, Suffix, value
 from core import model
 from core.engolimento import atualizar_limites_locais, recalcular_limites
 from core.diagnostico import FISICAS, abrir_folgas, aplicar_relaxacoes, verificar_viabilidade, faltas_em_cabeceiras
-import read_data
-from energia import manter_processamento
-from terminal import campo, mensagem
-from logs_execucao import abrir_logs, configurar_log_solver, registrar, registrar_ajuste
+from sincro import DECK_PADRAO
+from sincro.dados import read_data
+from sincro.execucao.energia import manter_processamento
+from sincro.terminal import campo, mensagem
+from sincro.execucao.logs_execucao import abrir_logs, configurar_log_solver, registrar, registrar_ajuste
 
 from pyomo.common.tee import capture_output
 from pyomo.common.log import LogStream
@@ -119,8 +120,10 @@ def executar_estudo(pasta, config, saidas):
         _resolver(sistema, saidas, *logs)
 
 
-def executar_despacho(sistema, saidas=Path("Saidas")):
+def executar_despacho(sistema, saidas=None):
     """Executa um sistema já carregado, com logs próprios desta chamada."""
+    if saidas is None:
+        saidas = sistema.get("saidas", DECK_PADRAO / "saidas")
     with manter_processamento(), abrir_logs(saidas, sistema["config"]) as logs:
         _resolver(sistema, saidas, *logs)
 

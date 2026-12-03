@@ -1,6 +1,9 @@
 import pandas as pd
 
-def apply_modifs(uhe_dict,modifs,save_file = False, filepath="./Saidas/uhe_modif.xlsx"):
+from sincro import DECK_PADRAO
+
+
+def apply_modifs(uhe_dict,modifs,save_file = False, filepath=DECK_PADRAO / "saidas" / "uhe_modif.xlsx"):
     for m in modifs:
         uhe_dict[m["COD"]][m["PARAM"]] = m["VALOR"]
     if save_file:

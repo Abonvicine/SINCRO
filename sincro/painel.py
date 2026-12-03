@@ -1,4 +1,4 @@
-"""Abre o painel local de resultados com python view.py."""
+"""Abre o painel local de resultados com python -m sincro.painel."""
 
 import argparse
 from datetime import datetime
@@ -8,16 +8,18 @@ from io import BytesIO
 import json
 from math import isfinite
 from pathlib import Path
+
 from urllib.parse import quote, unquote, urlsplit
 from shutil import copyfileobj
 import webbrowser
 from zipfile import BadZipFile
 
 from yaml import YAMLError
-from read_data import ler_cadastro
+from sincro import DECK_PADRAO
+from sincro.dados.read_data import abas_renovaveis, ler_cadastro, vazoes
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
-from terminal import campo, mensagem
+from sincro.terminal import campo, mensagem
 
 
 ROOT = Path(__file__).resolve().parent
@@ -28,6 +30,7 @@ REPORTS = {
     "hidro": ("hidro.xlsx", "uhe", ("ghidro", "volume", "qtur", "qvert", "qinc", "qmont", "qdesv", "qbomb", "quso", "qevap", "qevap_calculada", "folga_evaporacao", "folga_agua_adicionada", "folga_agua_retirada", "qmax_eng", "fph_exata_mw", "produtibilidade_mw_por_m3s","produtibilidade_marginal_fpha", "capacidade_hidro_mw", "agua_oportunidade_rs_hm3", "vert_turbina_m3s")),
     "termicas": ("termicas.xlsx", "ute", ("geracao", "disponibilidade", "inflexibilidade", "cvu")),
     "intercambio": ("intercambio.xlsx", "fluxo", ("valor",)),
+    "agua_horaria": ("valor_agua.xlsx", "uhe", ("valor_agua", "dual_balanco", "custo_oportunidade", "volume", "volume_util", "volume_minimo", "volume_maximo")),
     "fpha": ("hidro.xlsx", "uhe", ("fph_exata_mw", "fpha_envoltoria_mw", "ghidro", "desvio_envoltoria_mw",
                                     "desvio_geracao_fpha_mw", "qtur", "qmax_eng", "qvert", "qlateral_fpha_m3s")),
 }
@@ -40,15 +43,22 @@ STATIC = {"/": ("index.html", "text/html"), "/view.css": ("view.css", "text/css"
           "/favicon.png": ("favicon.png", "image/png")}
 SHEETS = {"agua": "valor_agua.xlsx", "cadastro": "uhe_modif.xlsx"}
 INPUTS = {
-    "carga": "Dados de Entrada/demanda.xlsx", "oferta": "Dados de Entrada/renovaveis.xlsx",
-    "afluencia": "Dados de Entrada/vazoes.xlsx", "historico": "Dados de Entrada/defluencias.xlsx",
+    "carga": "entradas/demanda.xlsx", "oferta": "entradas/renovaveis.xlsx",
+    "afluencia": "entradas/vazoes.xlsx", "historico": "entradas/defluencias.xlsx",
     "UHE": "sistema/cadastro_uhe.yaml", "UTE": "sistema/cadastro_ute.yaml",
     "submercados-termicas": "sistema/cadastro_ute.yaml",
 }
 
 
 @lru_cache(maxsize=6)
-def input_data(key, path, modified, size):
+def input_data(key, path, modified, size, abas=None):
+    if key in ("afluencia", "historico"):
+        campo = "VAZ_INCR" if key == "afluencia" else "VAZ_DFL"
+        grupos = {}
+        for registro in vazoes(path, campo):
+            serie = grupos.setdefault(str(int(registro["COD"])), {})
+            serie[registro["PER"].isoformat(timespec="seconds")] = [registro[campo]]
+        return json.dumps({"columns": [key], "groups": grupos}, separators=(",", ":")).encode()
     if key == "submercados-termicas":
         return json.dumps({cod: dados["SUB"] for cod, dados in ler_cadastro(path).items()}).encode()
     if key in ("UHE", "UTE"):
@@ -58,17 +68,13 @@ def input_data(key, path, modified, size):
     try:
         groups = {}
         columns = []
-        for sheet in (book.worksheets if key == "oferta" else [book.active]):
+        for sheet in ([book[nome] for nome in abas] if abas is not None else [book.active]):
             rows = sheet.values
             header = next(rows, ())
             time = header.index("PER")
-            if key in ("carga", "oferta"):
-                fields = [(i, h) for i, h in enumerate(header) if h and h != "PER"]
-                if not fields:
-                    raise ValueError(f"Aba {sheet.title}: faltam as colunas de valores.")
-            else:
-                entity = header.index("COD")
-                fields = [(header.index("VAZ_INCR" if key == "afluencia" else "VAZ_DFL"), key)]
+            fields = [(i, h) for i, h in enumerate(header) if h and h != "PER"]
+            if not fields:
+                raise ValueError(f"Aba {sheet.title}: faltam as colunas de valores.")
             for line, row in enumerate(rows, 2):
                 if all(v is None for v in row):
                     continue
@@ -76,10 +82,8 @@ def input_data(key, path, modified, size):
                 if not isinstance(when, datetime):
                     raise ValueError(f"Aba {sheet.title}, linha {line}: PER inválido.")
                 stamp = when.isoformat(timespec="seconds")
-                if key in ("afluencia", "historico") and row[entity] is None:
-                    raise ValueError(f"Aba {sheet.title}, linha {line}: COD ausente.")
                 for i, field in fields:
-                    group = field if key == "carga" else sheet.title if key == "oferta" else str(row[entity])
+                    group = field if key == "carga" else sheet.title
                     metric = field if key == "oferta" else key
                     if metric not in columns:
                         columns.append(metric)
@@ -110,12 +114,17 @@ def read_series(source, report):
     _, entity, metrics = REPORTS[report]
     book = load_workbook(source, read_only=True, data_only=True)
     try:
-        rows = book.active.values
+        if report == "agua_horaria" and "Horario" not in book.sheetnames:
+            raise ValueError("A planilha deste estudo não contém a aba Horario. Consulte o valor da água terminal.")
+        rows = (book["Horario"] if report == "agua_horaria" else book.active).values
         header = next(rows, ())
         if report == "fpha" and "fpha_envoltoria_mw" not in header:
             return {"columns": [], "groups": {}}
         columns = [key for key in metrics if key in header]
         if report == "hidro":
+            columns.extend(k for k in ("q_canal_m3s", "hjus_operativa_m", "hjus_referencia_m",
+                                        "hjus_sem_afogamento_m", "nivel_reservatorio_jusante_m",
+                                        "correcao_afogamento_m", "valor_agua_rs_hm3") if k in header)
             columns.extend(k for k in header if isinstance(k, str) and k.startswith(("geracao_sub_", "capacidade_sub_")))
         com_regiao = report in ("hidro", "termicas", "sae") and "submercado" in header
         regioes = {}
@@ -144,7 +153,7 @@ def read_series(source, report):
             if stamp in series:
                 raise ValueError(f"Hora duplicada para a mesma entidade na linha {line}.")
             series[stamp] = values
-        if not groups and report != "sae":
+        if not groups and report not in ("sae", "fpha"):
             raise ValueError("O relatório está vazio.")
         if report == "termicas" and {"geracao", "cvu"} <= set(columns):
             g, c = columns.index("geracao"), columns.index("cvu")
@@ -176,7 +185,8 @@ class Handler(BaseHTTPRequestHandler):
             if report in SHEETS:
                 book = load_workbook(upload or self.server.outputs / SHEETS[report], read_only=True, data_only=True)
                 try:
-                    rows = list(book.active.values)
+                    sheet = book["Terminal"] if report == "agua" and "Terminal" in book.sheetnames else book.active
+                    rows = list(sheet.values)
                     if report == "cadastro":
                         rows = list(zip(*rows))
                         if rows:
@@ -203,13 +213,13 @@ class Handler(BaseHTTPRequestHandler):
             filename, mime = STATIC[route]
             self.reply(200, mime, (ROOT / "view" / filename).read_bytes())
         elif route == "/api/cortes-fpha-projeto":
-            arquivo = ROOT / "sistema" / "cortes_fpha.json"
+            arquivo = self.server.deck / "sistema" / "cortes_fpha.json"
             if not arquivo.is_file():
                 return self.send_error(404)
             self.reply(200, "application/json", arquivo.read_bytes())
         elif route in ("/api/volumes-uhe", "/api/cadastro-uhe"):
             try:
-                cadastro = ler_cadastro(ROOT / INPUTS["UHE"])
+                cadastro = ler_cadastro(self.server.deck / INPUTS["UHE"])
                 if route == "/api/cadastro-uhe":
                     campos = list(dict.fromkeys(k for dados in cadastro.values() for k in dados))
                     data = [["COD", *campos]]
@@ -221,10 +231,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(422, "text/plain", f"Falha ao ler o cadastro das UHEs. {exc}".encode())
         elif route.startswith("/api/entrada/") and route.removeprefix("/api/entrada/") in INPUTS:
             key = route.removeprefix("/api/entrada/")
-            path = ROOT / INPUTS[key]
+            path = self.server.deck / INPUTS[key]
             try:
                 stat = path.stat()
-                data = input_data(key, path, stat.st_mtime_ns, stat.st_size)
+                abas = abas_renovaveis(ler_cadastro(self.server.deck / "sistema/sub.yaml")) if key == "oferta" else None
+                data = input_data(key, path, stat.st_mtime_ns, stat.st_size, abas)
                 self.reply(200, "application/json", data)
             except (OSError, ValueError, KeyError, YAMLError, BadZipFile, InvalidFileException) as exc:
                 self.reply(422, "text/plain", f"{path.name}: {exc}".encode())
@@ -272,22 +283,34 @@ class Handler(BaseHTTPRequestHandler):
         self.serve_report(report, BytesIO(self.rfile.read(size)))
 
 
-if __name__ == "__main__":
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--saidas", type=Path, default=ROOT / "Saidas")
+    parser.add_argument("--saidas", type=Path, default=DECK_PADRAO / "saidas")
     parser.add_argument("--porta", type=int, default=0)
     parser.add_argument("--sem-navegador", action="store_true")
-    args = parser.parse_args()
-    with ThreadingHTTPServer(("127.0.0.1", args.porta), Handler) as server:
-        server.outputs = args.saidas.resolve()
+    args = parser.parse_args(argv)
+    abrir_painel(args.saidas, args.porta, args.sem_navegador)
+
+
+def abrir_painel(saidas, porta=0, sem_navegador=False):
+    saidas = saidas.expanduser().resolve()
+    if not saidas.is_dir():
+        raise ValueError(f"Pasta de resultados inexistente: {saidas}")
+    with ThreadingHTTPServer(("127.0.0.1", porta), Handler) as server:
+        server.outputs = saidas
+        server.deck = saidas.parent.parent if saidas.name == "validacao" else saidas.parent
         url = f"http://127.0.0.1:{server.server_port}"
         mensagem("OK", "SINCRO View disponível.")
         campo("Endereço local", url)
         campo("Pasta de resultados", server.outputs)
         campo("Encerrar painel", "Ctrl+C")
-        if not args.sem_navegador:
+        if not sem_navegador:
             webbrowser.open_new_tab(url)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             pass
+
+
+if __name__ == "__main__":
+    main()

@@ -75,16 +75,20 @@ No Prompt de Comando do Windows:
 ```cmd
 .venv\Scripts\activate.bat
 python -m pip install --upgrade pip
-python -m pip install pyomo highspy numpy pandas pyyaml openpyxl
+python -m pip install -e .
 ```
 
 No PowerShell, a ativação é feita com `.\.venv\Scripts\Activate.ps1`.
 
-A lista acima reúne as dependências principais; o manifesto versionado de dependências será consolidado na etapa de empacotamento. A instalação por PyPI e o comando `sincro` ainda não estão disponíveis como distribuição oficial.
+Com esse ambiente ativo, o comando `sincro` fica disponível em qualquer diretório.
 
 ### Preparação do estudo
 
-Configure o arquivo `config.json`, preenchendo o horizonte de simulação, as opções de modelagem e os parâmetros do solver. Organize os arquivos de entrada na pasta `Dados de Entrada/` e os cadastros na pasta `sistema/`.
+Execute `sincro -template` no diretório onde deseja criar `deck_modelo.zip`. Extraia o ZIP para obter a pasta `deck/` com `config.json`, `entradas/` e `sistema/`. Execute `sincro -run "./deck"` para gerar as primeiras saídas. O comando de template preserva um ZIP de mesmo nome que já exista no destino.
+
+Copie a pasta `deck/` para criar outro estudo. Em cada deck, configure o horizonte, a modelagem e o solver em `config.json`. Coloque as séries temporais em `entradas/` e os cadastros em `sistema/`.
+
+Em `entradas/vazoes.xlsx` (vazão incremental, `VAZ_INCR`) e `entradas/defluencias.xlsx` (defluência histórica, `VAZ_DFL`), cada linha declara uma vazão em m³/s para a UHE identificada por `COD`. Use datas e horas do Excel em `DATA_I` e `DATA_F`. As duas extremidades são inclusivas. Uma vigência das 08h às 10h cobre 08h, 09h e 10h. A próxima vigência da mesma UHE pode começar às 11h. Para declarar uma única hora, repita o horário nas duas colunas. Decks anteriores com a coluna `PER` continuam aceitos.
 
 Exemplo de um **trecho** de configuração (preserve os demais campos do arquivo):
 
@@ -107,33 +111,43 @@ Exemplo de um **trecho** de configuração (preserve os demais campos do arquivo
 }
 ```
 
-Execute a partir da raiz do repositório:
+Os comandos aceitam caminhos absolutos ou relativos ao diretório atual. Use aspas quando o caminho contiver espaços.
 
-```bash
-python main.py
+```powershell
+sincro -run "C:\estudos\deck janeiro"
+sincro -converter cortes "C:\DESSEM\janeiro"
+sincro -view "C:\estudos\deck janeiro\saidas"
 ```
+
+O conversor aceita uma pasta ou um ZIP do DESSEM e grava `cortes_decomp.yaml` no diretório atual. Para escolher o destino, use `-o "C:\estudos\deck janeiro\sistema\cortes_decomp.yaml"`. Para consultar as opções de estágio, nó e substituição de arquivo, execute `sincro -converter cortes --help`.
 
 ### Estrutura do projeto
 
 ```text
 SINCRO/
 ├── core/                  # Formulação matemática e componentes do modelo
-├── sistema/               # Cadastros, restrições, parâmetros e cortes da FCF
-├── Dados de Entrada/      # Séries temporais e condições iniciais
-├── Saidas/                # Resultados e logs do estudo
+├── sincro/
+│   ├── cli.py             # Comandos do terminal
+│   ├── terminal.py        # Formatação de mensagens
+│   ├── conversores/       # Conversão dos cortes e das restrições do DESSEM
+│   ├── dados/             # Leitura dos dados e geração dos relatórios
+│   ├── execucao/          # Preparação do estudo, resolução e logs
+│   ├── painel.py          # Servidor local do painel
+│   └── view/              # Interface do painel
+├── deck/
+│   ├── entradas/          # Séries temporais e condições iniciais
+│   ├── sistema/           # Cadastros, restrições, parâmetros e cortes da FCF
+│   ├── saidas/            # Resultados e logs do estudo
+│   └── config.json        # Configuração do estudo
 ├── assets/                # Identidade visual do projeto
-├── config.json            # Configuração do estudo
-├── main.py                # Ponto de entrada
-├── modos_execucao.py      # Estratégias de resolução
-├── read_data.py           # Leitura de dados e geração de relatórios
-└── terminal.py            # Apresentação no terminal
+└── main.py                # Execução do deck padrão pelo atalho do Windows
 ```
 
 Os principais dados de entrada incluem demanda, geração renovável, vazões incrementais, defluências históricas, condições iniciais das UHEs e UTEs, modificações cadastrais e limites das restrições. A FCF deve corresponder ao instante de acoplamento ao final do horizonte de estudo.
 
 ## Resultados
 
-Os resultados são gravados na pasta `Saidas/` (ou `Saidas/validacao/`, no modo de validação).
+Os resultados são gravados na pasta `deck/saidas/` (ou `deck/saidas/validacao/`, no modo de validação).
 
 | Arquivo | Conteúdo |
 | :--- | :--- |
@@ -157,7 +171,7 @@ Os resultados econômicos devem ser interpretados de acordo com os dados e hipó
 - [ ] Consolidação da consistência cadastral, das restrições e da qualidade numérica.
 - [ ] Validação comparativa com os modelos oficiais e os dados de operação.
 - [ ] Automação da importação de decks DESSEM, incluindo cortes e restrições.
-- [ ] Empacotamento Python e interface de linha de comando (CLI).
+- [x] Empacotamento Python e interface de linha de comando (CLI).
 - [ ] Documentação técnica, testes automatizados e distribuição versionada.
 - [ ] Integração entre GitHub Releases e PyPI para publicação da primeira versão estável.
 

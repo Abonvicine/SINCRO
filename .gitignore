@@ -1,3 +1,7 @@
 model.txt
-Saidas/
+/deck/saidas/
+*.egg-info/
+build/
+.venv/
+__pycache__/
 /referencias/

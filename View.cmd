@@ -1,4 +1,4 @@
 @echo off
 cd /d "%~dp0"
-python view.py
+python -m sincro.painel
 if errorlevel 1 pause

@@ -3,11 +3,19 @@ const reports = {
   balanco: ["Balanço energético", "balanco_submercado.xlsx", "Abrangência"],
   cmo: ["Custo marginal", "cmo.xlsx", "Submercado"],
   hidro: ["Hidrelétricas", "hidro.xlsx", "UHE"],
+  agua_horaria: ["Valor da água por hora", "valor_agua.xlsx", "UHE"],
   termicas: ["Termelétricas", "termicas.xlsx", "UTE"],
   sae: ["Armazenamento elétrico", "sae.xlsx", "SAE"],
   intercambio: ["Intercâmbios", "intercambio.xlsx", "Fluxo"]
 };
 const metrics = {
+  produtibilidade_marginal_fpha:["Produtibilidade marginal","MW/(m³/s)"],
+  q_canal_m3s:["Vazão no canal de fuga","m³/s"], hjus_operativa_m:["Cota de jusante operativa","m"],
+  hjus_referencia_m:["Cota de jusante de referência","m"], hjus_sem_afogamento_m:["Cota sem afogamento","m"],
+  nivel_reservatorio_jusante_m:["Nível do reservatório de jusante","m"], correcao_afogamento_m:["Correção por afogamento","m"],
+  valor_agua_rs_hm3:["Valor da água","R$/hm³"], valor_agua:["Valor da água","R$/hm³"],
+  dual_balanco:["Dual do balanço hidráulico","R$/hm³"], custo_oportunidade:["Custo de oportunidade","R$/hm³"],
+  volume_util:["Volume útil","hm³"], volume_minimo:["Volume mínimo","hm³"], volume_maximo:["Volume máximo","hm³"],
   despacho_sae:["Despacho líquido do SAE","MW"], carga_sae:["Carga do SAE","MW"],
   descarga_bruta:["Descarga antes das perdas","MW"], injecao_sae:["Injeção do SAE na rede","MW"],
   energia_inicial:["Energia no início da hora","MWh"], energia_final:["Energia no fim da hora","MWh"],
@@ -107,7 +115,7 @@ async function changeReport() {
   $("results").hidden = true; $("status").textContent = "Lendo resultados…";
   dataA=dataB=null;
   const input=inputs[report], info=input || reports[report];
-  $("caseHeading").textContent=input?"Dados de Entrada / "+input[1]:report==="usinas"?"Cadastros atuais do projeto":selected.A?.name || "Estudo principal";
+  $("caseHeading").textContent=input?"entradas / "+input[1]:report==="usinas"?"Cadastros atuais do projeto":selected.A?.name || "Estudo principal";
   $("detail").replaceChildren();
   $("detail").hidden=!caseViews[report];
   document.querySelector(".filters").hidden=Boolean(caseViews[report]);

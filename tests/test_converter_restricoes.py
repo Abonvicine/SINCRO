@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime
 
-from converter_restricoes import horizonte, instante, ler_operuh
+from sincro.conversores.restricoes import horizonte, instante, ler_operuh
 
 
 class ConversaoOperuhTest(unittest.TestCase):

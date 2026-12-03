@@ -1,7 +1,7 @@
 """Folgas contínuas e transferência dos desvios para os limites do próximo PL."""
 import math
 from math import floor, log2
-from terminal import mensagem
+from sincro.terminal import mensagem
 
 import pyomo.environ as pyo
 from pyomo.repn import generate_standard_repn

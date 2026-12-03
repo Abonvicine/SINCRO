@@ -21,7 +21,7 @@ async function lerCascata(estudo){
     if(!linha.trim() || /^\s*\d+:\s*$/.test(linha))continue;
     let anterior=null;
     for(const trecho of linha.split(">")){
-      const par=trecho.trim().match(/^(.+?)\s*\((\d+)\)$/);
+      const par=trecho.trim().match(/^(.+?)\s*\((\d+(?:\.0+)?)\)$/);
       if(!par)throw Error("Trecho inválido em cascatas.txt: "+trecho);
       const id=Number(par[2]);
       if(!usinas.has(id)){

@@ -5,14 +5,14 @@ from tempfile import TemporaryDirectory
 import pyomo.environ as pyo
 import pandas as pd
 from pyomo.contrib.appsi.solvers import Highs
-from read_data import report
+from sincro.dados.read_data import report
 
 from core.model import build
 from core.conjuntos import create_sets
 from core.custos import create_future_cost_constraint
 from core.restricoes import create_hydro_constraints
 from core.variaveis import create_var
-from utils import draw_upstreams
+from sincro.dados.utils import draw_upstreams
 
 
 class ModeloLinearTest(unittest.TestCase):

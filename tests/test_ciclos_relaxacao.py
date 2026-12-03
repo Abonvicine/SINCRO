@@ -8,7 +8,7 @@ from unittest.mock import patch
 import pyomo.environ as pyo
 from pyomo.contrib.appsi.solvers import Highs
 
-import modos_execucao as execucao
+from sincro.execucao import modos_execucao as execucao
 from core.diagnostico import abrir_folgas, aplicar_relaxacoes, arredondar_linha
 from core.custos import create_objective
 

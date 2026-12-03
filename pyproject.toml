@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sincro"
+version = "0.1.0"
+description = "Simulador Individualizado e Cronologico da Operacao"
+requires-python = ">=3.10"
+dependencies = ["pyomo", "highspy", "numpy", "pandas", "pyyaml", "openpyxl"]
+
+[project.scripts]
+sincro = "sincro.cli:main"
+
+[tool.setuptools]
+packages = ["sincro", "sincro.conversores", "sincro.dados", "sincro.execucao", "core", "deck"]
+include-package-data = false
+py-modules = []
+
+[tool.setuptools.package-data]
+sincro = ["view/*"]
+deck = ["config.json", "entradas/**/*", "sistema/**/*"]

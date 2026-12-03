@@ -10,8 +10,8 @@ import pyomo.environ as pyo
 from core.diagnostico import abrir_folgas, aplicar_relaxacoes
 from core.restricoes import (create_electrical_constraints, create_hydro_constraints,
                              validar_cadastros_restricoes)
-from modos_execucao import HighsDespacho, _etapa_componente, _solucionar
-from read_data import ler_cadastro_restricoes, ler_limites
+from sincro.execucao.modos_execucao import HighsDespacho, _etapa_componente, _solucionar
+from sincro.dados.read_data import ler_cadastro_restricoes, ler_limites
 
 
 class CadastroEPartidaTest(unittest.TestCase):

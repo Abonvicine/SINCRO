@@ -4,7 +4,7 @@ import sys
 from contextlib import ExitStack, contextmanager
 from ctypes import wintypes
 
-from terminal import mensagem
+from sincro.terminal import mensagem
 
 
 class _PoliticaEnergia(ctypes.Structure):

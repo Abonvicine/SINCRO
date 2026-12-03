@@ -1,13 +1,15 @@
 from datetime import datetime, timedelta
 import json
 from pathlib import Path
+
 from math import isfinite
 
 import yaml
 import pandas as pd
 import pyomo.environ as pyo
 
-import utils
+from sincro import DECK_PADRAO
+from sincro.dados import utils
 from core.jusante import diagnostico_canal
 from core.fpha import diagnostico_fpha
 from core.engolimento import limite_aplicado
@@ -71,12 +73,15 @@ def modif(datafile):
     return pd.read_excel(datafile).to_dict("records")
 
 
+def abas_renovaveis(sub):
+    return tuple(mercado["NOME"] for mercado in sub.values()
+                 if mercado["TIPO"] == "REAL" and mercado.get("HABILITA_UNSI", True))
+
+
 def unsi(path, sub):
-    # Cada submercado real habilitado tem uma aba própria na planilha.
     return {
-        mercado["NOME"]: pd.read_excel(path, sheet_name=mercado["NOME"]).to_dict("records")
-        for mercado in sub.values()
-        if mercado["TIPO"] == "REAL" and mercado.get("HABILITA_UNSI", True)
+        nome: pd.read_excel(path, sheet_name=nome).to_dict("records")
+        for nome in abas_renovaveis(sub)
     }
 
 
@@ -98,11 +103,55 @@ def ute_init(path):
     return pd.read_excel(path, index_col="COD").to_dict("index")
 
 
-def vazoes(path):
-    return pd.read_excel(path).to_dict("records")
+def vazoes(path, campo=None):
+    """Expande vigências inclusivas por UHE; PER identifica uma única hora."""
+    tabela = pd.read_excel(path, dtype=object).dropna(how="all")
+    if campo is None:
+        campos = {"VAZ_INCR", "VAZ_DFL"}.intersection(tabela.columns)
+        if len(campos) != 1:
+            raise ValueError(f"{path}: informe uma coluna de vazão VAZ_INCR ou VAZ_DFL.")
+        campo = campos.pop()
+    datas = {"DATA_I", "DATA_F"}
+    if "PER" in tabela and not datas.intersection(tabela.columns):
+        tabela["DATA_I"] = tabela["DATA_F"] = tabela["PER"]
+    elif "PER" in tabela or not datas.issubset(tabela.columns):
+        raise ValueError(f"{path}: informe DATA_I e DATA_F juntas, ou apenas PER.")
+    faltantes = {"COD", campo}.difference(tabela.columns)
+    if faltantes:
+        raise ValueError(f"{path}: faltam as colunas {sorted(faltantes)}.")
+
+    intervalos = []
+    for indice, registro in zip(tabela.index, tabela.to_dict("records")):
+        inicio, fim = registro.pop("DATA_I"), registro.pop("DATA_F")
+        codigo = registro["COD"]
+        linha = indice + 2
+        origem = f"{Path(path).name}, linha {linha}, UHE {codigo}"
+        if type(codigo) not in (int, float) or not isfinite(codigo) or int(codigo) != codigo:
+            raise ValueError(f"{origem}: COD deve ser um código inteiro.")
+        for data in (inicio, fim):
+            if (not isinstance(data, datetime) or pd.isna(data)
+                    or data.minute or data.second or data.microsecond):
+                raise ValueError(f"{origem}: informe datas do Excel em horas inteiras.")
+        if inicio > fim:
+            raise ValueError(f"{origem}: DATA_I é posterior a DATA_F.")
+        valor = registro[campo]
+        if type(valor) not in (int, float) or not isfinite(valor) or valor < 0:
+            raise ValueError(f"{origem}: {campo} deve ser uma vazão numérica finita e não negativa.")
+        intervalos.append((codigo, inicio, fim, linha, registro))
+
+    anterior = None
+    horarios = []
+    for codigo, inicio, fim, linha, registro in sorted(intervalos):
+        if anterior and codigo == anterior[0] and inicio <= anterior[1]:
+            raise ValueError(f"{Path(path).name}: sobreposição de vigências para a UHE {codigo} "
+                             f"nas linhas {anterior[2]} e {linha} em {inicio:%d/%m/%Y %H:%M}.")
+        anterior = codigo, fim, linha
+        horas = (pd.Timestamp(inicio),) if inicio == fim else pd.date_range(inicio, fim, freq="h")
+        horarios.extend(dict(registro, PER=hora) for hora in horas)
+    return horarios
 
 
-def report(m,config, outpath = "./Saidas"):
+def report(m,config, outpath=DECK_PADRAO / "saidas"):
 
     def produtibilidade_marginal(uhe, t, rho, fpha):
 
@@ -556,9 +605,11 @@ def ler_penalidades(caminho):
     return valores
 
 
-def carregar_sistema(pasta, config, saidas=Path("Saidas")):
+def carregar_sistema(pasta, config, saidas=None):
     """Reúne os dados do estudo e identifica as ligações entre usinas simuladas."""
-    entradas = pasta / "Dados de Entrada"
+    saidas = pasta / "saidas" if saidas is None else saidas
+    saidas.mkdir(parents=True, exist_ok=True)
+    entradas = pasta / "entradas"
     arquivos_yaml = {
         "sub": "sub", "interc": "interc", "unsi": "unsi",
         "elec_res": "restricoes_eletricas", "hidr_res": "restricoes_hidraulicas",
@@ -603,6 +654,7 @@ def carregar_sistema(pasta, config, saidas=Path("Saidas")):
 
     sistema.update({
         "config": config,
+        "saidas": saidas,
         "uhe": cadastro,
         "uhe_init": hidro_init,
         "usos_consultivos": (ler_usos_consultivos(entradas / "usos_consultivos.xlsx", hidro_init)
@@ -611,7 +663,7 @@ def carregar_sistema(pasta, config, saidas=Path("Saidas")):
         "ute_init": ute_init(entradas / "term_init.xlsx"),
         "demanda": demanda(entradas / "demanda.xlsx", sub=sistema["sub"]),
         "renovaveis": unsi(entradas / "renovaveis.xlsx", sub=sistema["sub"]),
-        "vazoes": vazoes(entradas / "vazoes.xlsx"),
-        "defluencias": vazoes(entradas / "defluencias.xlsx"),
+        "vazoes": vazoes(entradas / "vazoes.xlsx", "VAZ_INCR"),
+        "defluencias": vazoes(entradas / "defluencias.xlsx", "VAZ_DFL"),
     })
     return sistema
