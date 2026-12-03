@@ -137,13 +137,39 @@ class ModeloLinearTest(unittest.TestCase):
         self.assertEqual(m.df[1, hora].bounds, (0, None))
 
     def test_corte_fcf_exige_dimensao_e_coeficientes_finitos(self):
-        for coef, erro in [([1], "um coeficiente"), ([1, float("nan")], "reais finitos")]:
+        for coef, erro in [
+            ([1], "um coeficiente"),
+            ([1, float("nan")], "reais finitos")
+        ]:
             with self.subTest(coef=coef):
+
                 m = pyo.ConcreteModel()
                 m.T = pyo.RangeSet(1)
-                cortes = {"uhe": [1, 2], "cuts": {3: {"rhs": 0, "coef": coef}}}
+                m.uhe = [1, 2]
+
+                m.volmin = {1: 0, 2: 0}
+                m.volmax = {1: 100, 2: 100}
+
+                cortes = {
+                    "uhe": [1, 2],
+                    "cuts": {
+                        3: {
+                            "rhs": 0,
+                            "coef": coef
+                        }
+                    }
+                }
+
+                sist = {
+                    "config": {
+                        "HABILITA_FCF_ABATIMENTO_VIAGEM": False,
+                        "HABILITA_FCF_AJUSTE_COEF": False
+                    },
+                    "cortes": cortes
+                }
+
                 with self.assertRaisesRegex(ValueError, erro):
-                    create_future_cost_constraint(m, {"cortes": cortes})
+                    create_future_cost_constraint(m, sist)
 
     def test_cascata_com_usina_intermediaria_fora_do_estudo(self):
         cadastro = {1: {"JUSANTE": 2}, 2: {"JUSANTE": 3}, 3: {"JUSANTE": 0}}
