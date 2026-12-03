@@ -47,7 +47,8 @@ dependencies = [
     "numpy",
     "pandas",
     "pyyaml",
-    "openpyxl"
+    "openpyxl",
+    "typing_extensions>=4.0"
 ]
 
 [project.urls]
