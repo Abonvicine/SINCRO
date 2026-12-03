@@ -181,6 +181,17 @@ O SINCRO é um projeto de pesquisa em desenvolvimento. Sugestões, discussões m
 
 A referência bibliográfica definitiva, as condições de distribuição e a licença do software serão consolidadas antes da publicação oficial. A disponibilização deste README não constitui concessão de licença de uso do código ou da identidade visual.
 
+## Licença
+
+O código-fonte do SINCRO é disponibilizado sob a licença Apache 2.0.
+
+Copyright © 2026 Angelo Bonvicine.
+
+O nome SINCRO, seu logotipo e sua identidade visual não estão abrangidos pela licença do código-fonte, permanecendo reservados os respectivos direitos.
+
+Os dados e materiais provenientes de terceiros estão sujeitos às condições de utilização e distribuição estabelecidas por suas respectivas fontes.
+
+O SINCRO é um software de pesquisa independente, disponibilizado sem garantias, conforme os termos da licença.
 ---
 
 <p align="center">
