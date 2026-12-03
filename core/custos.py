@@ -138,8 +138,8 @@ def create_objective(model, penalidades):
     m.pen_vert = pyo.Expression(expr=penalidades["VERTIMENTO"] * sum(m.s[i, t] for i in m.uhe for t in m.T))
     m.pen_turb = pyo.Expression(expr=penalidades.get("TURBINAMENTO", 0) * pyo.quicksum(m.u.values()))
     m.pen_vert_turbina = pyo.Expression(expr=0)
-    m.pen_sae = pyo.Expression(expr=penalidades.get("MOVIMENTACAO_SAE", 0.01) * (pyo.quicksum(m.sae_carga.values()) + pyo.quicksum(m.sae_descarga.values()))
-)
+    movimento = pyo.quicksum(m.sae_carga.values()) + pyo.quicksum(m.sae_descarga.values())
+    m.pen_sae = pyo.Expression(expr=penalidades.get("MOVIMENTACAO_SAE", 0.01) * movimento)
 
     if hasattr(m, "vert_turbina"):
         preco = penalidades.get("VERTIMENTO_TURBINA", 0.05)
@@ -167,6 +167,6 @@ def create_objective(model, penalidades):
     m.pen_fisica = pyo.Expression(expr=0)
     # A função objetivo é expressa em milhares de reais (1000 $).
     m.obj = pyo.Objective(expr=(m.ct + m.cdef + m.fcf + m.pen_vert + m.pen_turb + m.pen_desvio
-                                + m.pen_vert_turbina + m.pen_interc + m.pen_corte + m.pen_slack + m.pen_fisica) / 1000,
+                                + m.pen_vert_turbina + m.pen_sae + m.pen_interc + m.pen_corte + m.pen_slack + m.pen_fisica) / 1000,
                           sense=pyo.minimize)
     return model

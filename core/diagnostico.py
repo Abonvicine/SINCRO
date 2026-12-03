@@ -83,14 +83,8 @@ def abrir_folgas(m, sistema, componentes=None):
     
     penalidades = sistema["penalidades"]
     padrao = penalidades.get("FOLGA_OPERATIVA", penalidades["DEFICIT"])
-    custos = {}
-    
-    for prefixo, cadastro in (("RH", "hidr_res"), ("RE", "elec_res")):
-        for codigo, dados in sistema.get(cadastro, {}).items():
-            nome = f"{prefixo}_{codigo}"
-            if m.component(nome) is not None:
-                individual = dados.get("CUSTO_FOLGA")
-                custos[nome] = padrao if individual is None else individual
+    custos = {c.local_name: c.custo_folga for c in m.component_objects(pyo.Constraint)
+              if getattr(c, "custo_folga", None) is not None}
     referencia = max(1, penalidades["DEFICIT"], padrao, *custos.values())
     fisica = referencia * penalidades["FATOR_FOLGA_FISICA"]
     
@@ -129,7 +123,7 @@ def abrir_folgas(m, sistema, componentes=None):
                 peso = 1000 * penalidades["FATOR_FOLGA_FISICA"] * m.escalas_fcf[r.index()]
             repn = generate_standard_repn(corpo, compute_values=False, quadratic=False)
             
-            escala = (_fator_escala(repn) if nome.startswith(("RE_", "RH_"))
+            escala = (_fator_escala(repn) if hasattr(componente, "origem")
                       or nome in ("limites_fpha", "limite_grupo_fpha") else 1)
             
             if nome == "limites_fpha":
@@ -244,7 +238,7 @@ def aplicar_relaxacoes(m, registrar_ajuste, tolerancia=1e-7, manter_folgas=False
             else:
                 inf = arredondar_inferior(realizado)
             
-            registrar_ajuste(r, desvio, custo, limite)  
+            registrar_ajuste(r, desvio, custo, limite, pyo.value(sup if desvio > 0 else inf))
             
             familia = r.parent_component().local_name
 

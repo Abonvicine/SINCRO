@@ -5,7 +5,7 @@ from .conjuntos import create_sets
 from .custos import create_future_cost_constraint, create_objective
 from .evaporacao import criar_evaporacao
 from .parametros import create_params
-from .restricoes import create_electrical_constraints, create_hydro_constraints
+from .restricoes import create_electrical_constraints, create_hydro_constraints, tipos_hidro_habilitados, validar_cadastros_restricoes
 from .variaveis import create_var
 from .sae import criar_sae, sae_habilitado
 
@@ -16,6 +16,7 @@ def build(sist):
     config = sist["config"]
     if config["PROD_HIDR"] not in ("CONSTANTE", "FPHA"):
         raise ValueError(f"PROD_HIDR={config['PROD_HIDR']!r} inválido. Use CONSTANTE ou FPHA.")
+    validar_cadastros_restricoes(sist)
     model = pyo.ConcreteModel()
     model.engolimento_por_cortes = config.get("ENGOLIMENTO_POR_CORTES_FPHA", False)
     if type(model.engolimento_por_cortes) is not bool:
@@ -37,8 +38,9 @@ def build(sist):
     create_physical_constraints(model)
     create_operative_constraints(model, sist)
 
-    if config["HABILITA_RES_HIDRO"]:
-        create_hydro_constraints(model, sist["hidr_res"], sist["hidr_res_limites"])
+    tipos = tipos_hidro_habilitados(config)
+    if tipos:
+        create_hydro_constraints(model, sist["hidr_res"], sist["hidr_res_limites"], tipos)
     if config["HABILITA_RES_ELETR"]:
         create_electrical_constraints(model, sist["elec_res"], sist["elec_res_limites"])
     if config["HABILITA_FCF"]:

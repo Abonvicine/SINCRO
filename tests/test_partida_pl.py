@@ -10,8 +10,8 @@ from modos_execucao import HighsDespacho, _criar_solver, _parametros_execucao, _
 
 class PartidaPLTest(unittest.TestCase):
     def test_selecao_gpu_nvidia(self):
-        config = {"SOLVER": "appsi_highs", "METODO_LP": "gpu_nvidia", "NUMERO_THREADS": 0,
-                  "GAP_CONVERGENCIA": 0.001}
+        config = {"SOLVER": "appsi_highs", "METODO_LP": "gpu_nvidia", "NUMERO_THREADS": 0, "HABILITA_CROSSOVER": True,
+                  "TOL_VIABILIDADE_PRIMAL": 1e-7, "TOL_VIABILIDADE_DUAL": 1e-7, "GAP_CONVERGENCIA": 0.001}
         metodo = _parametros_execucao(config)
         log = io.StringIO()
         solver = _criar_solver(config, log)
@@ -70,7 +70,7 @@ class PartidaPLTest(unittest.TestCase):
     def test_termino_inconclusivo_nao_repete_pl(self):
         m = pyo.ConcreteModel()
         log = io.StringIO()
-        solver = _criar_solver({"SOLVER": "appsi_highs", "NUMERO_THREADS": 0}, log)
+        solver = _criar_solver({"SOLVER": "appsi_highs", "NUMERO_THREADS": 0, "HABILITA_CROSSOVER": True}, log)
         self.assertEqual(solver.highs_options["run_crossover"], "choose")
         falha = SimpleNamespace(termination_condition=SimpleNamespace(name="unknown"))
         with patch.object(solver, "solve", return_value=falha) as resolver:

@@ -11,12 +11,30 @@ import utils
 from core.jusante import diagnostico_canal
 from core.fpha import diagnostico_fpha
 from core.engolimento import limite_aplicado
+from core.restricoes import tipos_hidro_habilitados, validar_cadastros_restricoes
 from core.sae import sae_habilitado
 
 def parse_yaml(yaml_file):
     with open(yaml_file, encoding="utf-8") as f:
         yaml_dict = yaml.safe_load(f)
     return yaml_dict
+
+class _CadastroRestricoesLoader(yaml.SafeLoader):
+    def construct_mapping(self, node, deep=False):
+        vistos = set()
+        for chave, _ in node.value:
+            nome = self.construct_object(chave)
+            if nome in vistos:
+                marca = chave.start_mark
+                raise ValueError(f"{marca.name}, linha {marca.line + 1}: chave repetida {nome!r}")
+            vistos.add(nome)
+        return super().construct_mapping(node, deep=deep)
+
+
+def ler_cadastro_restricoes(caminho):
+    with caminho.open(encoding="utf-8") as arquivo:
+        return yaml.load(arquivo, Loader=_CadastroRestricoesLoader) or {}
+
 
 def demanda(path, sub=None):
     tabela = pd.read_excel(path, index_col="PER")
@@ -438,13 +456,14 @@ def report(m,config, outpath = "./Saidas"):
 
 def ler_limites(caminho, declaracoes):
     """Agrupa as vigências por código. Uma declaração sem vigência fica inativa."""
-    tabela = pd.read_excel(caminho, sheet_name="LIM")
+    tabela = pd.read_excel(caminho, sheet_name="LIM", dtype={"COD": object}, keep_default_na=False, na_values={"LINF": [""], "LSUP": [""]})
     colunas = ["COD", "DATA_I", "DATA_F", "LINF", "LSUP"]
     faltantes = set(colunas) - set(tabela.columns)
     if faltantes:
         raise ValueError(f"{caminho.name}: faltam as colunas {sorted(faltantes)}")
 
     limites = {codigo: [] for codigo in declaracoes}
+    linhas_lidas = {}
     for linha, valores in enumerate(tabela[colunas].itertuples(index=False, name=None), 2):
         codigo, inicio, fim, inferior, superior = valores
         origem = f"{caminho.name}, linha {linha} ({codigo})"
@@ -461,7 +480,12 @@ def ler_limites(caminho, declaracoes):
             raise ValueError(f"{origem}: preencha LINF ou LSUP com um valor numérico")
         if inferior is not None and superior is not None and inferior > superior:
             raise ValueError(f"{origem}: LINF maior que LSUP")
-        limites[codigo].append((inicio.to_pydatetime(), fim.to_pydatetime(), inferior, superior))
+        periodo = (inicio.to_pydatetime(), fim.to_pydatetime(), inferior, superior)
+        chave = (codigo, periodo)
+        if chave in linhas_lidas:
+            raise ValueError(f"{origem}: vigência duplicada na linha {linhas_lidas[chave]}")
+        linhas_lidas[chave] = linha
+        limites[codigo].append(periodo)
     return limites
 
 
@@ -514,7 +538,7 @@ def ler_penalidades(caminho):
         valores.setdefault("FOLGA_OPERATIVA", valores.get("DEFICIT"))
     obrigatorias = ("FOLGA_OPERATIVA", "DEFICIT", "VERTIMENTO", "FATOR_FOLGA_FISICA")
     opcionais = ("TURBINAMENTO", "VERTIMENTO_TURBINA", "DESVIO", "INTERCAMBIO", "CORTE_RENOVAVEL",
-                 "VIOLACAO_FPHA", "VIOLACAO_EVAPORACAO", "VIOLACAO_META_VOLUME")
+                 "VIOLACAO_FPHA", "VIOLACAO_EVAPORACAO", "VIOLACAO_META_VOLUME", "MOVIMENTACAO_SAE")
     for chave in obrigatorias + opcionais:
         if chave in opcionais and chave not in valores:
             continue
@@ -541,7 +565,8 @@ def carregar_sistema(pasta, config, saidas=Path("Saidas")):
         "bomb": "bomb", "tviag": "tviag", "cortes": "cortes_decomp",
     }
     sistema = {
-        chave: parse_yaml(pasta / "sistema" / f"{nome}.yaml")
+        chave: (ler_cadastro_restricoes if chave in ("hidr_res", "elec_res") else parse_yaml)(
+            pasta / "sistema" / f"{nome}.yaml")
         for chave, nome in arquivos_yaml.items()
     }
     sistema["penalidades"] = ler_penalidades(pasta / "sistema" / "penalidades.yaml")
@@ -560,10 +585,11 @@ def carregar_sistema(pasta, config, saidas=Path("Saidas")):
         sistema["dados_fpha"] = parse_yaml(pasta / "sistema" / "dados_fpha.yaml")
         sistema["mlt"] = parse_yaml(pasta / "sistema" / "mlt.yaml")["mlt"]
         sistema["arquivo_fpha"] = pasta / "sistema" / "cortes_fpha.json"
-    for chave, habilitada in (("hidr_res", "HABILITA_RES_HIDRO"), ("elec_res", "HABILITA_RES_ELETR")):
-        if config[habilitada]:
+    for chave, habilitada in (("hidr_res", tipos_hidro_habilitados(config)), ("elec_res", config["HABILITA_RES_ELETR"])):
+        if habilitada:
             caminho = entradas / f"{arquivos_yaml[chave]}.xlsx"
             sistema[f"{chave}_limites"] = ler_limites(caminho, sistema[chave])
+    validar_cadastros_restricoes(sistema)
     cadastro = ler_cadastro(pasta / "sistema" / "cadastro_uhe.yaml")
     if config["HABILITA_MOD_HIDRO"]:
         alteracoes = modif(entradas / "modifs.xlsx")

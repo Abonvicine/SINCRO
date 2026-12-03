@@ -5,6 +5,7 @@ import operator
 from math import isfinite
 
 import pyomo.environ as pyo
+from pyomo.repn import generate_standard_repn
 
 HIDRAULICAS = {
     "VARM": "v", "QTUR": "u", "QVER": "s", "QDES": "dv",
@@ -47,23 +48,99 @@ def _expressao_horaria(texto, model, componentes):
     return interpretar(ast.parse(texto.strip(), mode="eval").body)
 
 
-def _incluir_limites(model, declaracoes, limites, prefixo, componentes):
+FLAGS_HIDRO = {
+    "LIMITE": "HABILITA_RES_HIDRO_LIM",
+    "VARIACAO": "HABILITA_RES_HIDRO_VAR",
+    "MEDIA": "HABILITA_RES_HIDRO_MED",
+}
+
+
+def validar_cadastros_restricoes(sistema):
+    """Verifica identidades entre arquivos e repetições de uma mesma linha operativa."""
+    codigos = {}
+    vigencias = {}
+    simbolos = pyo.ConcreteModel()
+    for nome in set(HIDRAULICAS.values()) | set(ELETRICAS.values()):
+        simbolos.add_component(nome, pyo.Var(pyo.Any, dense=False))
+    for origem, variaveis, arquivo in (("hidr_res", HIDRAULICAS, "restricoes_hidraulicas"),
+                                        ("elec_res", ELETRICAS, "restricoes_eletricas")):
+        for codigo, dados in sistema.get(origem, {}).items():
+            nome = str(codigo).strip()
+            local = f"{arquivo}.yaml ({codigo})"
+            if not nome or nome in codigos:
+                raise ValueError(f"COD vazio ou repetido: {local}, {codigos.get(nome, '')}")
+            codigos[nome] = local
+            limites = sistema.get(origem + "_limites", {}).get(codigo, ())
+            if not limites:
+                continue
+            expressao = _expressao_horaria(dados["EXPR"], simbolos, variaveis)(0)
+            repn = generate_standard_repn(expressao)
+            if not repn.is_linear():
+                raise ValueError(f"{local}: expressão não linear: {dados['EXPR']}")
+            termos = tuple(sorted((v.name, coef) for v, coef in zip(repn.linear_vars, repn.linear_coefs)))
+            tipo = dados.get("TIPO", "LIMITE") if origem == "hidr_res" else "LIMITE"
+            vi = dados.get("VI") if tipo == "VARIACAO" else None
+            for inicio, fim, inf, sup in limites:
+                # A constante se cancela na diferença entre estágios, exceto na partida com VI.
+                constante = 0 if tipo == "VARIACAO" else repn.constant
+                inicial = vi - repn.constant if vi is not None else None
+                chave = (termos, tipo, inicial, None if inf is None else inf - constante,
+                         None if sup is None else sup - constante)
+                anteriores = vigencias.setdefault(chave, [])
+                for a, b, anterior in anteriores:
+                    repetida = (inicio, fim) == (a, b) if tipo == "MEDIA" else inicio <= b and a <= fim
+                    if repetida:
+                        raise ValueError(f"Restrição duplicada em {local} e {anterior}: {inicio} a {fim}")
+                anteriores.append((inicio, fim, local))
+
+
+def tipos_hidro_habilitados(config):
+    legado = config.get("HABILITA_RES_HIDRO", False)
+    return {tipo for tipo, flag in FLAGS_HIDRO.items() if config.get(flag, legado)}
+
+
+def _valores_vigencia(tempos, horas, expressao, tipo, vi):
+    if tipo == "MEDIA":
+        yield horas[-1], pyo.quicksum(expressao(t) for t in horas) / len(horas)
+        return
+    for t in horas:
+        if tipo == "VARIACAO":
+            if t == tempos.first() and vi is None:
+                continue
+            anterior = vi if t == tempos.first() else expressao(tempos.prev(t))
+            yield t, expressao(t) - anterior
+        else:
+            yield t, expressao(t)
+
+
+def _incluir_limites(model, declaracoes, limites, prefixo, componentes, tipos=None):
     for codigo, declaracao in declaracoes.items():
+        tipo = declaracao.get("TIPO", "LIMITE") if tipos is not None else "LIMITE"
+        if tipos is not None:
+            if tipo not in FLAGS_HIDRO:
+                raise ValueError(f"RH {codigo}: TIPO inválido: {tipo!r}")
+            if tipo not in tipos:
+                continue
+        vi = declaracao.get("VI")
+        if tipo == "VARIACAO" and vi is not None and (type(vi) not in (int, float) or not isfinite(vi)):
+            raise ValueError(f"RH {codigo}: VI deve ser um número finito")
         custo = declaracao.get("CUSTO_FOLGA")
         if custo is not None and (type(custo) not in (int, float) or not isfinite(custo) or custo <= 0):
             raise ValueError(f"{prefixo} {codigo}: CUSTO_FOLGA deve ser um número finito positivo")
         restricoes = pyo.ConstraintList()
         restricoes.vigencias = {}
+        restricoes.origem = "hidr_res" if tipos is not None else "elec_res"
+        restricoes.custo_folga = custo
         restricoes.codigo = codigo
         model.add_component(f"{prefixo}_{codigo}", restricoes)
         expressao = None
         for inicio, fim, inferior, superior in limites[codigo]:
-            for t in model.T:
-                if not inicio <= t <= fim:
-                    continue
-                if expressao is None:
-                    expressao = _expressao_horaria(declaracao["EXPR"], model, componentes)
-                valor = expressao(t)
+            horas = [t for t in model.T if inicio <= t <= fim]
+            if not horas:
+                continue
+            if expressao is None:
+                expressao = _expressao_horaria(declaracao["EXPR"], model, componentes)
+            for t, valor in _valores_vigencia(model.T, horas, expressao, tipo, vi):
                 if pyo.polynomial_degree(valor) not in (0, 1):
                     raise ValueError(f"{prefixo} {codigo}: expressão não linear: {declaracao['EXPR']}")
                 linha = restricoes.add((inferior, valor, superior))
@@ -71,8 +148,8 @@ def _incluir_limites(model, declaracoes, limites, prefixo, componentes):
     return model
 
 
-def create_hydro_constraints(model, declaracoes, limites):
-    return _incluir_limites(model, declaracoes, limites, "RH", HIDRAULICAS)
+def create_hydro_constraints(model, declaracoes, limites, tipos=FLAGS_HIDRO):
+    return _incluir_limites(model, declaracoes, limites, "RH", HIDRAULICAS, tipos)
 
 
 def create_electrical_constraints(model, declaracoes, limites):

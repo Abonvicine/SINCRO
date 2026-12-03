@@ -24,11 +24,15 @@ def caso():
     m.pen_slack = pyo.Expression(expr=0)
     m.ct = m.cdef = m.pen_vert = m.fcf = 0
     m.pen_turb = m.pen_desvio = m.pen_interc = m.pen_corte = 0
-    m.pen_vert_turbina = 0
+    m.pen_vert_turbina = m.pen_sae = 0
+    m.hydro_bal = pyo.Constraint([])
+    m.RE_7.origem = "elec_res"
+    m.RE_7.custo_folga = 7
     m.obj = pyo.Objective(expr=(m.pen_fisica + m.pen_slack) / 1000)
     sistema = {
         "config": {"SOLVER": "appsi_highs", "PER_INI": "01/01/2026 00:00",
-                   "PER_FIM": "01/01/2026 00:00", "SALVAR_MODELO_TXT": False},
+                   "PER_FIM": "01/01/2026 00:00", "SALVAR_MODELO_TXT": False, "HABILITA_CROSSOVER": True,
+                   "TOL_RELAXACAO": 1e-7, "TOL_VIABILIDADE_PRIMAL": 1e-7},
         "demanda": {}, "vazoes": [], "defluencias": [], "renovaveis": {}, "tviag": {},
         "penalidades": {"DEFICIT": 10, "FATOR_FOLGA_FISICA": 100, "FOLGA_OPERATIVA": 5},
         "elec_res": {7: {"CUSTO_FOLGA": 7}},
@@ -65,13 +69,13 @@ class CicloRelaxacaoTest(unittest.TestCase):
         recalcular.assert_not_called()
         relatorio.assert_called_once()
         self.assertEqual(fases, [True, False])
-        inferior = nextafter(1.123456789, -inf)
+        inferior = nextafter(1.123456, -inf)
         self.assertEqual((m.RE_7.lb, m.RE_7.ub), (inferior, 4))
-        self.assertEqual((m.RH_8.lb, m.RH_8.ub), (-4, -inferior))
+        self.assertEqual((m.RH_8.lb, m.RH_8.ub), (-4, nextafter(-1.123456, inf)))
         self.assertEqual((m.RH_9.lb, m.RH_9.ub), (0, 4))
-        self.assertEqual(m.limites_fpha.ub, nextafter(1.123456789, inf))
-        self.assertEqual(m.power_bal.lb, inferior)
-        self.assertEqual(m.power_bal.ub, 3)
+        self.assertEqual(m.limites_fpha.ub, nextafter(1.123457, inf))
+        self.assertEqual(m.power_bal.lb, 1.123456789)
+        self.assertEqual(m.power_bal.ub, 1.123456789)
         registros = list(map(json.loads, eventos.getvalue().splitlines()))
         self.assertEqual([e["etapa"] for e in registros if e["evento"] == "etapa"],
                          ["completo_com_folgas", "sem_folgas"])
@@ -104,7 +108,7 @@ class CicloRelaxacaoTest(unittest.TestCase):
         self.assertAlmostEqual(pyo.value(m.pen_fisica), 32 * 85_000_000)
         self.assertNotEqual(pyo.value(m.folgas[1]), 32)
         ajustes = []
-        aplicar_relaxacoes(m, lambda r, d, c, lim: ajustes.append((d, c, lim)))
+        aplicar_relaxacoes(m, lambda r, d, c, lim, ajustado: ajustes.append((d, c, lim)))
         self.assertEqual(ajustes, [(32, 85_000_000, 0)])
 
     def test_limite_liquido_pequeno_preserva_despacho_e_dual(self):
@@ -129,8 +133,12 @@ class CicloRelaxacaoTest(unittest.TestCase):
     def test_custos_de_fluxo_e_corte_horarios(self):
         m = pyo.ConcreteModel()
         m.T = m.real = m.uhe = m.conj_uhe_desv = [1]
+        m.sae_carga = {1: 5}
+        m.sae_descarga = {1: 7}
         m.ute = []
-        m.df = m.s = {(1, 1): 0}
+        m.df = {(1, 1): 2}
+        m.s = {(1, 1): 3}
+        m.vert_turbina = {1: 4}
         m.u = {(1, 1): 3}
         m.dv = {(1, 1): 4}
         m.itc = {(1, 2, 1): 5}
@@ -141,11 +149,11 @@ class CicloRelaxacaoTest(unittest.TestCase):
         m.gen_ren_max = {chave: 20}
         m.ren = pyo.Var([chave])
         create_objective(m, dict(DEFICIT=100, VERTIMENTO=1, TURBINAMENTO=2,
-                                 DESVIO=3, INTERCAMBIO=4, CORTE_RENOVAVEL=5))
+                                 DESVIO=3, INTERCAMBIO=4, CORTE_RENOVAVEL=5, MOVIMENTACAO_SAE=3))
         for geracao, corte in [(18, 2), (23, 0)]:
             m.ren[chave].fix(geracao)
             Highs().solve(m)
-            self.assertAlmostEqual(pyo.value(m.obj) * 1000, 3*2 + 4*3 + 5*4 + corte*5)
+            self.assertAlmostEqual(pyo.value(m.obj) * 1000, 200 + 3 + 4*0.05 + 3*2 + 4*3 + 5*4 + corte*5 + 12*3)
 
     def test_resultados_no_primeiro_otimo_completo_com_folgas(self):
         for sequencia, etapas in [("DIRETO", ["completo_com_folgas"]),
@@ -180,8 +188,8 @@ class CicloRelaxacaoTest(unittest.TestCase):
         self.assertEqual(pyo.value(m.pen_slack), 7)
         aplicar_relaxacoes(m, lambda *args: None)
         self.assertEqual(m.power_bal.lb, 1)
-        self.assertEqual(m.limites_fpha.ub, 1)
-        self.assertEqual((m.RE_7.lb, m.RE_7.ub), (1, 4))
+        self.assertAlmostEqual(m.limites_fpha.ub, 1)
+        self.assertEqual((m.RE_7.lb, m.RE_7.ub), (nextafter(1, -inf), 4))
         self.assertEqual(list(m.component_objects(pyo.Var)), [m.x])
         Highs().solve(m)
         self.assertEqual(pyo.value(m.obj), 0)
@@ -190,6 +198,7 @@ class CicloRelaxacaoTest(unittest.TestCase):
         m, sistema = caso()
         m.RH_8 = pyo.Constraint(expr=32*m.x <= 16)
         m.RH_9 = pyo.Constraint(expr=m.x <= 4)
+        m.RH_8.origem = m.RH_9.origem = "hidr_res"
         m.qmax_maq = pyo.Param(initialize=2, mutable=True)
         sistema["config"]["NUMERO_THREADS"] = 0
         fases = []
@@ -213,6 +222,6 @@ class CicloRelaxacaoTest(unittest.TestCase):
         self.assertEqual(registros[-1]["violacoes"], 4)
         rh = next(e for e in registros if e.get("restricao") == "RH_8")
         self.assertAlmostEqual(rh["ajuste"], 16)
-        self.assertEqual(m.RH_8.ub, 1)
+        self.assertAlmostEqual(m.RH_8.ub, 1)
         self.assertEqual(m.RH_9.ub, 4)
         self.assertEqual(pyo.value(m.obj), 0)

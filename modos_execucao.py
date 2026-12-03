@@ -31,42 +31,59 @@ class HighsDespacho(Highs):
             return self._update_modelo(timer=timer)
         
     def _update_modelo(self, timer=None):
-        # APPSI remove e reinsere linhas ao atualizar o engolimento. A base
-        # anterior ainda usa a ordem da matriz antes dessa atualização.
-        if self.highs_options.get("solver") in ("hipo", "hipdlp"):
-            return super().update(timer=timer)
-        base = self._solver_model.getBasis() if self.config.warmstart else None
-        if base is not None and base.valid:
-            linhas = self._pyomo_con_to_solver_con_map.copy()
-            colunas = self._pyomo_var_to_solver_var_map.copy()
-        super().update(timer=timer)
+        from highspy import HighsBasisStatus as Estado
+
         self._base_anterior = None
+        base = self._solver_model.getBasis() if self.config.warmstart else None
         if base is None or not base.valid:
+            return super().update(timer=timer)
+
+        linhas = self._pyomo_con_to_solver_con_map.copy()
+        colunas = self._pyomo_var_to_solver_var_map.copy()
+        estados_col = base.col_status
+        estados_lin = base.row_status
+        # Cada folga básica retirada no PL final é uma coluna de uma única linha.
+        # A variável lógica dessa linha pode ocupar a mesma posição na base.
+        substitutas = {}
+        for var, i in colunas.items():
+            if estados_col[i] == Estado.kBasic:
+                refs = self._referenced_variables[var][0]
+                if len(refs) == 1:
+                    substitutas[var] = next(iter(refs))
+        super().update(timer=timer)
+        novas_linhas = self._pyomo_con_to_solver_con_map
+        novas_colunas = self._pyomo_var_to_solver_var_map
+        if linhas.keys() - novas_linhas.keys():
             return
-        indices = self._pyomo_con_to_solver_con_map
-        if colunas != self._pyomo_var_to_solver_var_map or linhas.keys() != indices.keys():
-            return
-        if linhas != indices:
-            antigos = base.row_status
-            novos = antigos.copy()
-            for linha, indice in indices.items():
-                novos[indice] = antigos[linhas[linha]]
-            base.row_status = novos
+        linhas_basicas = set()
+        for var in colunas.keys() - novas_colunas.keys():
+            if estados_col[colunas[var]] == Estado.kBasic:
+                if var not in substitutas:
+                    return
+                linhas_basicas.add(substitutas[var])
+
+        status = [Estado.kBasic] * len(novas_linhas)
+        for linha, i in novas_linhas.items():
+            if linha in linhas and linha not in linhas_basicas:
+                status[i] = estados_lin[linhas[linha]]
+        base.row_status = status
+        status = [Estado.kNonbasic] * len(novas_colunas)
+        for var, i in novas_colunas.items():
+            if var in colunas:
+                status[i] = estados_col[colunas[var]]
+        base.col_status = status
         self._base_anterior = base
 
     def _warm_start(self):
-        """
-        if self.highs_options.get("solver") in ("hipo", "hipdlp"):
-            # Descartar a base do crossover antes de enviar o ponto primal anterior.
-            self._solver_model.clearSolver()
-            self._base_anterior = None        
-        """
+        from highspy import HighsStatus
+
         super()._warm_start()
         if not self._solver_model.getSolution().value_valid:
             raise RuntimeError("O HiGHS não carregou o último ótimo como partida do PL.")
+        self.base_recuperada = False
         base = getattr(self, "_base_anterior", None)
         if base is not None:
-            self._solver_model.setBasis(base)
+            self.base_recuperada = self._solver_model.setBasis(base) == HighsStatus.kOk
             self._base_anterior = None
 
 
@@ -131,6 +148,9 @@ def _solucionar(solver, m, metodo, log):
         solver.config.warmstart = reiniciar
         resultado = solver.solve(m)
         status = resultado.termination_condition.name
+        if reiniciar:
+            partida = "base recuperada" if getattr(solver, "base_recuperada", False) else "solução primal"
+            print(f"Partida enviada ao HiGHS: {partida}.", file=log, flush=True)
         
         if status != "optimal" and solver._solver_model is not None:
             from highspy import HighsModelStatus
@@ -283,12 +303,14 @@ def _parametros_execucao(config):
         
     return metodo
 
-def _etapa_componente(nome):
+def _etapa_componente(componente):
+    nome = componente.local_name
+    origem = getattr(componente, "origem", None)
 
-    if nome.startswith("RE_") or nome in ("minimo_termico", "minimo_renovavel"):
+    if origem == "elec_res" or nome in ("minimo_termico", "minimo_renovavel"):
         return 2
     
-    if nome.startswith("RH_") or nome in ("hydro_target", "minimo_bomba", "future_cost"):
+    if origem == "hidr_res" or nome in ("hydro_target", "minimo_bomba", "future_cost"):
         return 3
     
     if nome in FISICAS:
@@ -306,7 +328,7 @@ def _gerar_relatorios(m, config, saidas):
 
     return dict(unidade="R$", termica=value(m.ct), deficit=value(m.cdef), vertimento=value(m.pen_vert),
                 turbinamento=value(m.pen_turb), vertimento_turbina=value(m.pen_vert_turbina), desvio=value(m.pen_desvio),
-                intercambio=value(m.pen_interc), corte_renovavel=value(m.pen_corte),
+                movimentacao_sae=value(m.pen_sae), intercambio=value(m.pen_interc), corte_renovavel=value(m.pen_corte),
                 folgas_operativas=value(m.pen_slack), folgas_fisicas=value(m.pen_fisica),
                 custo_futuro=value(m.fcf), total=value(m.obj) * 1000)
 
@@ -347,7 +369,7 @@ def _resolver(sistema, saidas, highs, inviabilidades):
         if componente.local_name in ("medicao_corte", "medicao_vert_turbina", "limite_volume_fcf", "sae_balanco"):
             continue  # Definições de custo e conservação do estoque SAE ficam ativas e sem folga.
 
-        numero = 1 if direto else _etapa_componente(componente.local_name)
+        numero = 1 if direto else _etapa_componente(componente)
         grupos[numero].append(componente)
 
         if numero > 1:

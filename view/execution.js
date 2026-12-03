@@ -422,7 +422,7 @@ async function showObjective(s,host,token){
   if(token!==generation)return;
   const penalidades=[["Vertimento","vertimento"],["Turbinamento","turbinamento"],
     ["Vertimento pela turbina (equivalente)","vertimento_turbina"],["Desvios","desvio"],
-    ["Intercâmbios","intercambio"],["Corte renovável","corte_renovavel"],
+    ["Movimentação SAE","movimentacao_sae"],["Intercâmbios","intercambio"],["Corte renovável","corte_renovavel"],
     ["Folgas das restrições operativas","folgas_operativas"],["Folgas físicas","folgas_fisicas"]];
   const pen=exact?penalidades.reduce((s,[,k])=>s+(amounts[k]??0),0):null;
   const money=v=>v==null?"—":number(v/1000);

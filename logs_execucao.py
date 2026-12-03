@@ -55,7 +55,7 @@ def registrar_ajuste(inviabilidades, etapa, r, desvio, custo, limite, limite_aju
     campos = {}
     if hasattr(componente, "vigencias"):
         hora, inicio, fim = componente.vigencias[r.index()]
-        campos = dict(COD=componente.codigo, hora=hora.isoformat(),
+        campos = dict(origem=componente.origem, COD=componente.codigo, hora=hora.isoformat(),
                       DATA_I=inicio.isoformat(), DATA_F=fim.isoformat())
     elif isinstance(r.index(), tuple) and isinstance(r.index()[-1], datetime):
         campos = dict(COD=r.index()[0], hora=r.index()[-1].isoformat())
