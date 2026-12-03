@@ -6,3 +6,6 @@ build/
 .venv/
 __pycache__/
 /referencias/
+dist/
+*.pyc
+*.pyo
