@@ -6,6 +6,8 @@ from .engolimento import criar_engolimento
 
 def create_physical_constraints(model):
     def vazao_montante(m, uhe, t):
+        if (uhe,t) in m.afluencias_regularizadas:
+            return 0  # DADVAZ tipo 3 já inclui a defluência das usinas de montante.
         return sum(
             m.qd[origem, t - timedelta(hours=m.tviag[origem, uhe])]
             for origem in m.uhe_mont[uhe]

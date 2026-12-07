@@ -436,7 +436,7 @@ def escrever(deck, inicio, fim, regras, fonte, vencedores, yml, xlsx):
     livro.save(xlsx)
 
 
-def converter(deck, saida=".", *, projeto=PROJETO, sobrescrever=False):
+def converter(deck, saida=".", *, projeto=PROJETO, sobrescrever=False, periodo=None):
     """Lê uma pasta ou ZIP e devolve os caminhos do YAML e do XLSX publicados em saida."""
     deck, saida = Path(deck), Path(saida)
     nome = "restricoes_hidraulicas"
@@ -449,6 +449,14 @@ def converter(deck, saida=".", *, projeto=PROJETO, sobrescrever=False):
     regras, fonte = ler_operuh(arquivos["OPERUH"], inicio, fim)
     plantas, bombas = cadastro(Path(projeto))
     vencedores = selecionar_limites(regras, inicio, fim, plantas, bombas, usie)
+    if periodo is not None:
+        de, ate = periodo
+        if not inicio <= de < ate <= fim:
+            raise ValueError("Período de conversão fora do horizonte do DESSEM")
+        vencedores = {c:{t:v for t,v in horas.items() if de<=t<ate}
+                      for c,horas in vencedores.items()}
+        vencedores = {c:horas for c,horas in vencedores.items() if horas}
+        inicio,fim = de,ate
     for destino in destinos:
         destino.parent.mkdir(exist_ok=True, parents=True)
     with TemporaryDirectory(dir=saida) as tmp:

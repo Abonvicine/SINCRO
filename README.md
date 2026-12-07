@@ -170,6 +170,44 @@ sincro -view "C:\estudos\deck janeiro\saidas"
 
 O conversor aceita uma pasta ou um ZIP do DESSEM e grava `cortes_decomp.yaml` no diretório atual. Para escolher o destino, use `-o "C:\estudos\deck janeiro\sistema\cortes_decomp.yaml"`. Para consultar as opções de estágio, nó e substituição de arquivo, execute `sincro -converter cortes --help`.
 
+### Converter um caso semanal DECOMP
+
+Na pasta que contém o deck e a planilha, execute
+
+```powershell
+sincro -converter decomp DC202612-sem1 --discretizacao discretizacao.xlsx -o SINCRO-DC202612-sem1
+```
+
+O comando lê a revisão indicada por `caso.dat` e grava o caso em uma pasta nova. A planilha exige `ESTAGIO` (sequencial a partir de 1), `PER` (data e hora do Excel), `DUR` (horas inteiras) e `PATAMAR` (1, 2 ou 3). O primeiro intervalo começa às 00h da data DT. Os intervalos são consecutivos. O arquivo de vazões informa quantas semanas de sete dias antecedem o estágio mensal. A conversão descarta o estágio mensal com aviso, mesmo quando a última semana atravessa o fim do mês civil.
+
+As previsões de afluência vêm de `vazoes.rvX`. A planilha de usos consultivos identifica as retiradas de irrigação por `ORIGEM=TI` e os incrementos negativos por `ORIGEM=VAZ_INCR`. O cadastro de geração usa as UH de curto prazo e o primeiro estágio de CT, com limites por patamar. Os parques equivalentes de `renovaveis.csv` e as parcelas de MMGD dos registros PQ têm códigos próprios. A conversão expande os aliases elétricos, as fórmulas especiais e as RE/LU/FU. As restrições hidráulicas são do tipo `LIMITE`. As de volume útil e as metas de energia armazenada são aplicadas ao encerramento dos estágios completos no horizonte.
+
+O caso horário usa produtividade hidráulica constante por estágio e a representação de rede do SINCRO. As usinas UH marcadas `NW` pertencem ao acoplamento de médio prazo. O conversor deixa FD e MP fora do cadastro, usa o parque térmico dos CT e desabilita a FCF. O objetivo do despacho horário cobre o custo no horizonte convertido. A comparação de resultados com o DECOMP deve considerar também suas perdas de rede, função de produção e acoplamento de médio prazo. [Manual do Usuário DECOMP, capítulos 3.4 e 3.7](https://cepel.br/wp-content/uploads/2022/05/DECOMP_ManualUsuario_v31-Dez2021.pdf) · [CEPEL, restrições elétricas especiais](https://see.cepel.br/manual/libs/latest/restricoes_operativas/restricoes_eletrica/restricoes_eletrica.html)
+
+### Conversão do DESSEM
+
+Para converter somente o deck DESSEM descompactado, use
+
+```powershell
+sincro -converter dessem DS_CCEE_012026_SEMREDE_RV0D01 -o SINCRO-DESSEM
+```
+
+O conversor obtém a grade horária dos registros TM. Use `--discretizacao arquivo.xlsx` para fornecer uma grade que comece no início do estudo. A conversão omite RE que usam contratos FE e LPP dependentes dessas RE. Na janela anterior ao estudo, cada ligação entre UHE usa o tempo TVIAG declarado. Horas com DEFANT incompleto geram alerta. A planilha recebe a média das meias-horas disponíveis e omite horas inteiramente ausentes. O modelo usa zero para uma defluência histórica ausente.
+
+### Conversão híbrida DECOMP e DESSEM
+
+```powershell
+sincro -converter hibrido "C:\estudos\projeto"
+```
+
+Coloque os dois decks descompactados, a discretização e o [mapa de origens de exemplo](referencias/mapa_conversor.yaml) na pasta do projeto. Ajuste os caminhos em `decks` e `discretizacao` e escolha `DECOMP` ou `DESSEM` em cada uma das 15 entradas de `etapas`. O comando valida os arquivos gerados e publica o estudo em `projeto/caso_sincro`, com uma cópia do mapa usado. Para repetir, indique um projeto com destino livre.
+
+O mapa separa o cadastro hidráulico das modificações e do estado inicial. A etapa de demanda inclui a carga da ANDE. A etapa de renováveis inclui o cadastro UNSI e suas séries. A etapa elétrica reúne as expressões e os parâmetros dos quais elas dependem, incluindo RSTLPP quando a fonte é DESSEM. Limites próprios de CT/UT e IA acompanham as escolhas de térmicas e rede. A discretização vem sempre da planilha do projeto. Configurações do solver e penalidades próprias do SINCRO vêm do modelo padrão.
+
+Dados operativos precisam cobrir as datas da grade. O exemplo usa o cadastro de elevatórias USIE do DESSEM de janeiro e os dados operativos do DECOMP de dezembro. Dados semanais usam o patamar numérico da planilha. Séries de potência do DESSEM usam a média das duas meias-horas. A representação térmica é agregada por usina, com CVU único. Vínculos de unidade incompatíveis com essa representação e postos sem previsão geram erro. Lacunas no histórico de defluências do DESSEM geram alerta. Na afluência regularizada do DADVAZ, o balanço considera que a contribuição das defluências a montante já está incluída. [Manual do Usuário DESSEM, seção DADVAZ](https://www.cepel.br/wp-content/uploads/2025/05/DESSEM_ManualUsuario_v21.pdf#page=46)
+
+Quando uma expressão elétrica usa um contrato FE ou uma renovável cujo código pertence ao outro deck, declare a expressão equivalente em `equivalencias.contratos` ou `equivalencias.renovaveis`. Cada entrada associa o código inteiro na fonte da restrição a uma expressão com os códigos do caso resultante. Essa correspondência requer conhecer a entidade física. Números iguais nos dois decks podem designar entidades distintas. A origem dos cortes usa o par MAPCUT/CORTDECO. A FCF fica desabilitada quando o deck DECOMP selecionado não fornece esses arquivos.
+
 ### Estrutura do projeto
 
 ```text
@@ -195,6 +233,24 @@ SINCRO/
 ```
 
 Os principais dados de entrada incluem demanda, geração renovável, vazões incrementais, defluências históricas, condições iniciais das UHEs e UTEs, modificações cadastrais e limites das restrições. A FCF deve corresponder ao instante de acoplamento ao final do horizonte de estudo.
+
+Em `entradas/demanda.xlsx` e `entradas/renovaveis.xlsx`, a aba `Series` contém `COD`, `DATA_I`, `DATA_F` e `VALOR` (MW). Cada linha vale desde `DATA_I`, inclusive, até `DATA_F`, exclusive. Use datas do Excel em horas inteiras. Para declarar uma única hora, informe como fim o início da hora seguinte. Cada código precisa de um valor por hora do estudo.
+
+Na demanda, `COD` identifica um submercado real de `sistema/sub.yaml`. Na oferta renovável, `COD` identifica a própria usina em `sistema/unsi.yaml`. Cada usina declara um único `SUB`, junto de `NOME` e `HABILITA_CORTE`. Usinas com o mesmo nome têm séries independentes quando seus códigos são distintos.
+
+### Grupos elétricos
+
+Em `sistema/grupos_eletricos.yaml`, declare os códigos cujas gerações devem ser somadas. Um grupo pode reunir várias tecnologias. Cada par em `GERH_GRUPO` identifica uma UHE e seu grupo de máquinas. A renovável usa o submercado declarado em `unsi.yaml`.
+
+```yaml
+GERACAO_MONITORADA:
+  RENOVAVEIS: [1641, 1642]
+  GERT: [110]
+  GERH: [169]
+  GERH_GRUPO: [[66, 1]]
+```
+
+Use `GRUPO("GERACAO_MONITORADA")` em uma expressão de `restricoes_eletricas.yaml` ou em um controle ou alvo de `restricoes_lpp.yaml`. Por exemplo, `0.5 * GRUPO("GERACAO_MONITORADA") + INT(1,3)`. Os cortes das LPP se aplicam a todas as horas do estudo enquanto a família estiver habilitada.
 
 ## Resultados
 
@@ -244,6 +300,10 @@ O despacho completo foi testado em Windows, com Python 3.10, Pyomo 6.11.0 e HiGH
 O SINCRO é um projeto de pesquisa em desenvolvimento. Sugestões, discussões metodológicas e relatos de inconsistências são bem-vindos por meio dos recursos de colaboração do [repositório](https://github.com/Abonvicine/SINCRO), conforme as permissões de acesso concedidas.
 
 A versão 0.1.0 pode ser identificada pelo registro no [PyPI](https://pypi.org/project/sincro/0.1.0/) e pela [release v0.1.0](https://github.com/Abonvicine/SINCRO/releases/tag/v0.1.0). A referência bibliográfica definitiva e um identificador persistente (DOI) ainda serão consolidados.
+
+## Restrições elétricas lineares por partes
+
+O cadastro de LPPs permite relacionar limites de intercâmbio com carga e geração a cada hora. Consulte a [metodologia, o inventário do deck DESSEM e a sintaxe das expressões](METODOLOGIA_LPP.md).
 
 ## Licença
 

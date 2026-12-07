@@ -2,69 +2,61 @@
   NOME: SUDESTE
   TIPO: REAL
   INTERC:
-    - 3
-    - 4
-    - 11
-    - 12
-    - 50
+  - 11
+  - 12
+  - 3
+  - 50
   REE:
-    - 1
-    - 6
-    - 7
-    - 5
-    - 10
-    - 12
-
+  - 1
+  - 6
+  - 7
+  - 5
+  - 10
+  - 12
 2:
   NOME: SUL
   TIPO: REAL
   INTERC:
-    - 12
+  - 12
   REE:
-    - 2
-    - 11
-
+  - 2
+  - 11
 3:
   NOME: NORDESTE
   TIPO: REAL
   INTERC:
-    - 1
-    - 11
+  - 11
+  - 1
   REE:
-    - 3
-
+  - 3
 4:
   NOME: NORTE
   TIPO: REAL
   INTERC:
-    - 1
-    - 11
+  - 11
   REE:
-    - 4
-    - 8
-    - 9
-
+  - 4
+  - 8
+  - 9
 11:
-  NOME: FC
+  NOME: NOFICT1
   TIPO: FICT
   INTERC:
-    - 1
-    - 3
-    - 4
+  - 4
+  - 3
+  - 1
   REE: []
-
 12:
   NOME: IV
   TIPO: FICT
   INTERC:
-    - 1
-    - 2
+  - 2
+  - 1
   REE: []
-
 50:
   NOME: ANDE
   TIPO: REAL
   HABILITA_UNSI: false
   INTERC:
-    - 1
+  - 1
   REE: []

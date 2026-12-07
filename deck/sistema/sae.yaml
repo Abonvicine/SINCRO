@@ -1,9 +1,0 @@
-# Projeto conceitual LRCAP Armazenamento 2026, Nordeste.
-1:
-  NOME: SAE_NORDESTE
-  SUBMERCADO: 3
-  CAPACIDADE_MWH: 2400       # estoque útil garantido durante o contrato
-  CARGA_MAX_MW: 400          # recarga completa em 5 h 40 min
-  DESCARGA_MAX_MW: 600       # retirada bruta; 30,6 MW líquidos por 4 h
-  EFICIENCIA_DESCARGA_PCT: 85
-  INICIAL_PCT: 0

@@ -1,0 +1,22 @@
+# Caminhos relativos à pasta que contém este arquivo.
+versao: 1
+decks:
+  DECOMP: DC202612-sem1
+  DESSEM: DS_CCEE_012026_SEMREDE_RV0D01
+discretizacao: discretizacao.xlsx
+etapas:
+  cadastro_hidraulico: DECOMP
+  modificacoes_cadastro: DECOMP
+  usinas_e_estado_hidraulico: DECOMP
+  afluencias: DECOMP
+  irrigacao: DECOMP
+  bombeamento: DESSEM
+  viagem_e_defluencias: DECOMP
+  restricoes_hidraulicas: DECOMP
+  termicas: DECOMP
+  rede: DECOMP
+  demanda: DECOMP
+  renovaveis: DECOMP
+  restricoes_eletricas_e_parametros: DECOMP
+  cortes_fcf: DECOMP
+  custo_deficit: DECOMP

@@ -2,6 +2,7 @@ import pyomo.environ as pyo
 
 from .balancos import create_physical_constraints, create_operative_constraints
 from .conjuntos import create_sets
+from .lpp import incluir_lpp, lpp_habilitada, vincular_series
 from .custos import create_future_cost_constraint, create_objective
 from .evaporacao import criar_evaporacao
 from .parametros import create_params
@@ -42,7 +43,10 @@ def build(sist):
     if tipos:
         create_hydro_constraints(model, sist["hidr_res"], sist["hidr_res_limites"], tipos)
     if config["HABILITA_RES_ELETR"]:
+        vincular_series(model, sist.get("param_eletricos", {}))
         create_electrical_constraints(model, sist["elec_res"], sist["elec_res_limites"])
+    if lpp_habilitada(config):
+        incluir_lpp(model, sist.get("lpp", {}))
     if config["HABILITA_FCF"]:
         create_future_cost_constraint(model, sist)
 

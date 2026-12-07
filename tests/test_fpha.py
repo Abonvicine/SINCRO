@@ -9,7 +9,6 @@ import pyomo.environ as pyo
 from pyomo.contrib.appsi.solvers import Highs
 
 from sincro.dados import read_data
-from sincro.dados import utils
 from core.variaveis import _producao
 from core.fpha import criar_fpha, envoltoria, obter_cortes, potencia_efetiva
 
@@ -47,11 +46,9 @@ class TestFPHA(unittest.TestCase):
             self.assertAlmostEqual(excesso.value, excedente)
 
     def test_discretizacao_individual_do_estudo(self):
-        pasta = Path(__file__).resolve().parents[1] / "deck"
-        entradas = pasta / "entradas"
-        cadastro = utils.apply_modifs(read_data.ler_cadastro(pasta / "sistema" / "cadastro_uhe.yaml"),
-                                      read_data.modif(entradas / "modifs.xlsx"))
-        configuracao = read_data.parse_yaml(pasta / "sistema/dados_fpha.yaml")
+        pasta = Path(__file__).parent / "dados"
+        cadastro = read_data.ler_cadastro(pasta / "cadastro_fpha.yaml")
+        configuracao = read_data.parse_yaml(pasta / "dados_fpha.yaml")
         grade = configuracao["grade"]
         self.assertIn(1, grade)  # Camargos, reservatório de acumulação
         self.assertTrue({2, 44, 66, 291}.isdisjoint(grade))

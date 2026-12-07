@@ -16,7 +16,7 @@ from zipfile import BadZipFile
 
 from yaml import YAMLError
 from sincro import DECK_PADRAO
-from sincro.dados.read_data import abas_renovaveis, ler_cadastro, vazoes
+from sincro.dados.read_data import demanda, ler_cadastro, unsi, vazoes
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 from sincro.terminal import campo, mensagem
@@ -51,7 +51,7 @@ INPUTS = {
 
 
 @lru_cache(maxsize=6)
-def input_data(key, path, modified, size, abas=None):
+def input_data(key, path, modified, size, revisoes_cadastro=()):
     if key in ("afluencia", "historico"):
         campo = "VAZ_INCR" if key == "afluencia" else "VAZ_DFL"
         grupos = {}
@@ -64,43 +64,21 @@ def input_data(key, path, modified, size, abas=None):
     if key in ("UHE", "UTE"):
         nomes = {cod: dados["NOME"].strip() for cod, dados in ler_cadastro(path).items()}
         return json.dumps(nomes).encode()
-    book = load_workbook(path, read_only=True, data_only=True)
-    try:
-        groups = {}
-        columns = []
-        for sheet in ([book[nome] for nome in abas] if abas is not None else [book.active]):
-            rows = sheet.values
-            header = next(rows, ())
-            time = header.index("PER")
-            fields = [(i, h) for i, h in enumerate(header) if h and h != "PER"]
-            if not fields:
-                raise ValueError(f"Aba {sheet.title}: faltam as colunas de valores.")
-            for line, row in enumerate(rows, 2):
-                if all(v is None for v in row):
-                    continue
-                when = row[time]
-                if not isinstance(when, datetime):
-                    raise ValueError(f"Aba {sheet.title}, linha {line}: PER inválido.")
-                stamp = when.isoformat(timespec="seconds")
-                for i, field in fields:
-                    group = field if key == "carga" else sheet.title
-                    metric = field if key == "oferta" else key
-                    if metric not in columns:
-                        columns.append(metric)
-                    series = groups.setdefault(group, {})
-                    values = series.setdefault(stamp, {})
-                    if metric in values:
-                        raise ValueError(f"Aba {sheet.title}, linha {line}: horário duplicado para {group}.")
-                    v = row[i]
-                    if v is not None and (type(v) not in (int, float) or not isfinite(v)):
-                        raise ValueError(f"Aba {sheet.title}, linha {line}: valor inválido em {header[i]}.")
-                    values[metric] = v
-        for series in groups.values():
-            for stamp, values in series.items():
-                series[stamp] = [values.get(col) for col in columns]
-        return json.dumps({"columns": columns, "groups": groups}, separators=(",", ":")).encode()
-    finally:
-        book.close()
+    sistema = path.parent.parent / "sistema"
+    mercados = ler_cadastro(sistema / "sub.yaml")
+    groups = {}
+    if key == "carga":
+        for t, valores in demanda(path, mercados).items():
+            for nome, valor in valores.items():
+                groups.setdefault(nome, {})[t.isoformat(timespec="seconds")] = [valor]
+        columns = ["carga"]
+    else:
+        fontes = ler_cadastro(sistema / "unsi.yaml")
+        columns = [f["NOME"] for f in fontes.values()]
+        for nome, registros in unsi(path, mercados, fontes).items():
+            groups[nome] = {r["PER"].isoformat(timespec="seconds"): [r.get(c) for c in columns]
+                            for r in registros}
+    return json.dumps({"columns": columns, "groups": groups}, separators=(",", ":")).encode()
 
 
 def case_files(folder):
@@ -234,8 +212,9 @@ class Handler(BaseHTTPRequestHandler):
             path = self.server.deck / INPUTS[key]
             try:
                 stat = path.stat()
-                abas = abas_renovaveis(ler_cadastro(self.server.deck / "sistema/sub.yaml")) if key == "oferta" else None
-                data = input_data(key, path, stat.st_mtime_ns, stat.st_size, abas)
+                nomes = {"carga": ("sub",), "oferta": ("sub", "unsi")}.get(key, ())
+                revisoes = tuple((self.server.deck / "sistema" / f"{n}.yaml").stat().st_mtime_ns for n in nomes)
+                data = input_data(key, path, stat.st_mtime_ns, stat.st_size, revisoes)
                 self.reply(200, "application/json", data)
             except (OSError, ValueError, KeyError, YAMLError, BadZipFile, InvalidFileException) as exc:
                 self.reply(422, "text/plain", f"{path.name}: {exc}".encode())

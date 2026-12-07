@@ -15,10 +15,20 @@ def main(argv=None):
     run = comandos.add_parser("run", prog="sincro -run", help="Executa um deck SINCRO")
     run.add_argument("deck", type=Path, help="Pasta com config.json, entradas e sistema")
 
-    converter = comandos.add_parser("converter", prog="sincro -converter", help="Converte dados do DESSEM")
+    converter = comandos.add_parser("converter", prog="sincro -converter", help="Converte dados do DESSEM ou DECOMP")
     tipos = converter.add_subparsers(required=True, dest="tipo")
+    dessem = tipos.add_parser("dessem", help="Converte um deck DESSEM descompactado")
+    dessem.add_argument("deck", type=Path)
+    dessem.add_argument("-o","--saida",type=Path,required=True,help="Pasta nova para o caso SINCRO")
+    dessem.add_argument("--discretizacao",type=Path,help="Grade horária (padrão: registros TM)")
+    hibrido = tipos.add_parser("hibrido", help="Combina os decks conforme mapa_conversor.yaml")
+    hibrido.add_argument("projeto", type=Path, help="Pasta do mapa, decks e discretização")
     cortes = tipos.add_parser("cortes", help="Converte os cortes da FCF em YAML")
     configurar_argumentos(cortes)
+    decomp = tipos.add_parser("decomp", help="Converte um deck DECOMP em caso horário SINCRO")
+    decomp.add_argument("deck", type=Path)
+    decomp.add_argument("--discretizacao", type=Path, required=True, metavar="discretizacao.xlsx")
+    decomp.add_argument("-o", "--saida", type=Path, required=True, help="Pasta de destino nova")
 
     view = comandos.add_parser("view", prog="sincro -view", help="Abre o painel de resultados")
     view.add_argument("saidas", type=Path, help="Pasta de resultados do estudo")
@@ -37,6 +47,21 @@ def main(argv=None):
             mensagem("OK", f"Deck modelo criado em {destino}")
             return 0
         if args.comando == "converter":
+            if args.tipo == "dessem":
+                from sincro.conversores.dessem import converter as converter_dessem
+                destino = converter_dessem(args.deck,args.saida,args.discretizacao)
+                mensagem("OK", f"Caso SINCRO criado em {destino}")
+                return 0
+            if args.tipo == "hibrido":
+                from sincro.conversores.hibrido import converter as converter_hibrido
+                destino = converter_hibrido(args.projeto)
+                mensagem("OK", f"Caso SINCRO criado em {destino}")
+                return 0
+            if args.tipo == "decomp":
+                from sincro.conversores.decomp import converter as converter_decomp
+                destino = converter_decomp(args.deck, args.discretizacao, args.saida)
+                mensagem("OK", f"Caso SINCRO criado em {destino}")
+                return 0
             return executar(args, cortes)
         if args.comando == "run":
             from sincro.execucao.estudo import main as executar_deck

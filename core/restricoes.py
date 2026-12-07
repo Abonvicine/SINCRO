@@ -11,7 +11,9 @@ HIDRAULICAS = {
     "VARM": "v", "QTUR": "u", "QVER": "s", "QDES": "dv",
     "QBOM": "b", "QDEF": "qd", "GHID": "gh",
 }
-ELETRICAS = {"GERH": "gh", "GERT": "gt", "INT": "itc", "SAE": "sae_liquido"}
+ELETRICAS = {"GERH": "gh", "GERH_GRUPO": "gh_maq", "GERT": "gt", "INT": "itc",
+             "SAE": "sae_liquido", "DEMANDA": "demanda", "RENOVAVEIS": "ren",
+             "OFERTA_RENOVAVEL": "gen_ren_max"}
 OPERADORES = {
     ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
     ast.Div: operator.truediv, ast.Pow: operator.pow,
@@ -32,9 +34,14 @@ def _expressao_horaria(texto, model, componentes):
             return lambda t: operacao(esquerda(t), direita(t))
         if isinstance(no, ast.Call) and isinstance(no.func, ast.Name):
             nome = no.func.id
+            if nome == "PARAM" and componentes is ELETRICAS:
+                if (no.keywords or len(no.args) != 1 or not isinstance(no.args[0], ast.Constant)
+                        or not isinstance(no.args[0].value, str)):
+                    raise ValueError('Use PARAM("codigo")')
+                return lambda t: model.parametro_eletrico(no.args[0].value, t)
             if nome not in componentes:
                 raise ValueError(f"Variável desconhecida: {nome}")
-            numero_indices = 2 if nome == "INT" else 1
+            numero_indices = 2 if nome in ("INT", "GERH_GRUPO", "RENOVAVEIS", "OFERTA_RENOVAVEL") else 1
             if (no.keywords or len(no.args) != numero_indices
                     or not all(isinstance(i, ast.Constant) and type(i.value) is int for i in no.args)):
                 raise ValueError(f"{nome} requer {numero_indices} índice(s) inteiro(s)")
@@ -60,8 +67,13 @@ def validar_cadastros_restricoes(sistema):
     codigos = {}
     vigencias = {}
     simbolos = pyo.ConcreteModel()
+    simbolos.auxiliar = pyo.Param(pyo.Any, mutable=True, default=1)
+    simbolos.parametro_eletrico = lambda nome, t: simbolos.auxiliar[nome]
     for nome in set(HIDRAULICAS.values()) | set(ELETRICAS.values()):
-        simbolos.add_component(nome, pyo.Var(pyo.Any, dense=False))
+        if nome in ("demanda", "gen_ren_max"):
+            simbolos.add_component(nome, pyo.Param(pyo.Any, mutable=True, default=1))
+        else:
+            simbolos.add_component(nome, pyo.Var(pyo.Any, dense=False))
     for origem, variaveis, arquivo in (("hidr_res", HIDRAULICAS, "restricoes_hidraulicas"),
                                         ("elec_res", ELETRICAS, "restricoes_eletricas")):
         for codigo, dados in sistema.get(origem, {}).items():
@@ -74,6 +86,10 @@ def validar_cadastros_restricoes(sistema):
             if not limites:
                 continue
             expressao = _expressao_horaria(dados["EXPR"], simbolos, variaveis)(0)
+            arvore = ast.parse(dados["EXPR"].strip(), mode="eval")
+            temporal = any(isinstance(no, ast.Call) and isinstance(no.func, ast.Name)
+                           and no.func.id in ("PARAM", "DEMANDA", "OFERTA_RENOVAVEL")
+                           for no in ast.walk(arvore))
             repn = generate_standard_repn(expressao)
             if not repn.is_linear():
                 raise ValueError(f"{local}: expressão não linear: {dados['EXPR']}")
@@ -86,6 +102,8 @@ def validar_cadastros_restricoes(sistema):
                 inicial = vi - repn.constant if vi is not None else None
                 chave = (termos, tipo, inicial, None if inf is None else inf - constante,
                          None if sup is None else sup - constante)
+                if temporal:
+                    chave += (ast.dump(arvore),)
                 anteriores = vigencias.setdefault(chave, [])
                 for a, b, anterior in anteriores:
                     repetida = (inicio, fim) == (a, b) if tipo == "MEDIA" else inicio <= b and a <= fim
@@ -143,6 +161,11 @@ def _incluir_limites(model, declaracoes, limites, prefixo, componentes, tipos=No
             for t, valor in _valores_vigencia(model.T, horas, expressao, tipo, vi):
                 if pyo.polynomial_degree(valor) not in (0, 1):
                     raise ValueError(f"{prefixo} {codigo}: expressão não linear: {declaracao['EXPR']}")
+                if isinstance(valor, (int, float)):
+                    # Mantém limites puramente exógenos no PL, inclusive para medir folgas.
+                    if not hasattr(model, "zero_restricoes"):
+                        model.zero_restricoes = pyo.Param(initialize=0.0, mutable=True)
+                    valor = model.zero_restricoes + valor
                 linha = restricoes.add((inferior, valor, superior))
                 restricoes.vigencias[linha.index()] = (t, inicio, fim)
     return model

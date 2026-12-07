@@ -1,11 +1,16 @@
 model.txt
 DIAGNOSTICO.md
+METODOLOGIA_LPP.md
 /deck/saidas/
 *.egg-info/
 build/
 .venv/
 __pycache__/
-/referencias/
+/referencias/*
+!/referencias/mapa_conversor.yaml
+!/referencias/validar_conversao_hibrida.py
+!/referencias/validar_conversao_dessem.py
+!/referencias/validacao_template_dessem.md
 dist/
 *.pyc
 *.pyo

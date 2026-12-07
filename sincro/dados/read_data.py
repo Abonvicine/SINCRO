@@ -15,6 +15,9 @@ from core.fpha import diagnostico_fpha
 from core.engolimento import limite_aplicado
 from core.restricoes import tipos_hidro_habilitados, validar_cadastros_restricoes
 from core.sae import sae_habilitado
+from core.lpp import lpp_habilitada
+from sincro.dados.series import ler_series
+from sincro.dados.grupos_eletricos import expandir_grupos
 
 def parse_yaml(yaml_file):
     with open(yaml_file, encoding="utf-8") as f:
@@ -38,8 +41,35 @@ def ler_cadastro_restricoes(caminho):
         return yaml.load(arquivo, Loader=_CadastroRestricoesLoader) or {}
 
 
-def demanda(path, sub=None):
-    tabela = pd.read_excel(path, index_col="PER")
+def _tabela_horaria(path, cadastro, periodo):
+    series = ler_series(path, cadastro, horaria=True)
+    if not series:
+        return pd.DataFrame()
+    hora = pd.Timedelta(hours=1)
+    inicio = min(rs[0][0] for rs in series.values())
+    fim = max(rs[-1][1] for rs in series.values())
+    if periodo:
+        inicio, ultima = periodo
+        fim = ultima + hora
+    indice = pd.date_range(inicio, fim, inclusive="left", freq="h", name="PER")
+    tabela = pd.DataFrame(index=indice, columns=list(series), dtype=float)
+    for codigo, registros in series.items():
+        for a, b, valor in registros:
+            tabela.loc[a:b - hora, codigo] = valor
+        faltas = tabela[codigo].isna()
+        if faltas.any():
+            raise ValueError(f"{path}: falta valor para COD {codigo} em {indice[faltas][0]}")
+    return tabela
+
+
+def demanda(path, sub=None, periodo=None):
+    with pd.ExcelFile(path) as livro:
+        if "Series" in livro.sheet_names:
+            if sub is None:
+                raise ValueError(f"{path}: informe o cadastro de submercados")
+            nomes = {c: s["NOME"] for c, s in sub.items() if s["TIPO"] == "REAL"}
+            return _tabela_horaria(path, nomes, periodo).rename(columns=nomes).to_dict("index")
+        tabela = pd.read_excel(livro, index_col="PER")
     for mercado in (sub or {}).values():
         arquivo = mercado.get("ARQUIVO_DEMANDA")
         if mercado["TIPO"] != "REAL":
@@ -78,7 +108,41 @@ def abas_renovaveis(sub):
                  if mercado["TIPO"] == "REAL" and mercado.get("HABILITA_UNSI", True))
 
 
-def unsi(path, sub):
+def cadastro_renovaveis(fontes, sub):
+    cadastro, series = {}, {}
+    for cod, dados in fontes.items():
+        fonte = dict(dados)
+        anteriores = fonte.pop("CONJUNTOS", None)
+        if anteriores is not None:
+            mercados = {g["SUB"] for g in anteriores.values()}
+            if len(mercados) != 1 or "SUB" in fonte:
+                raise ValueError(f"unsi.yaml: informe um único SUB para a usina {cod}. Separe usinas de submercados distintos.")
+            fonte["SUB"] = mercados.pop()
+        mercado = sub.get(fonte["SUB"], {}) if type(fonte.get("SUB")) is int else {}
+        if mercado.get("TIPO") != "REAL" or not mercado.get("HABILITA_UNSI",True):
+            raise ValueError(f"unsi.yaml: SUB ausente ou inválido para a usina {cod}")
+        for codigo in anteriores if anteriores is not None else (cod,):
+            if codigo in series:
+                raise ValueError(f"unsi.yaml: série duplicada para o código {codigo}")
+            series[codigo] = cod
+        cadastro[cod] = fonte
+    return cadastro, series
+
+
+def unsi(path, sub, fontes=None, periodo=None, *, series=None):
+    if series is None:
+        fontes, series = cadastro_renovaveis(fontes or {},sub)
+    with pd.ExcelFile(path) as livro:
+        if "Series" in livro.sheet_names:
+            tabela = _tabela_horaria(path, series, periodo)
+            resultado = {}
+            for s, mercado in sub.items():
+                colunas = {c: cod for c,cod in series.items() if fontes[cod]["SUB"] == s}
+                if colunas:
+                    oferta = tabela[list(colunas)].rename(columns=colunas)
+                    por_fonte = oferta.T.groupby(level=0, sort=False).sum().T
+                    resultado[mercado["NOME"]] = por_fonte.reset_index().to_dict("records")
+            return resultado
     return {
         nome: pd.read_excel(path, sheet_name=nome).to_dict("records")
         for nome in abas_renovaveis(sub)
@@ -620,6 +684,14 @@ def carregar_sistema(pasta, config, saidas=None):
             pasta / "sistema" / f"{nome}.yaml")
         for chave, nome in arquivos_yaml.items()
     }
+    arquivo_lpp = pasta / "sistema" / "restricoes_lpp.yaml"
+    if lpp_habilitada(config) and arquivo_lpp.exists():
+        sistema["lpp"] = ler_cadastro_restricoes(arquivo_lpp)
+    arquivo_parametros = pasta / "sistema" / "param_eletricos.yaml"
+    if config["HABILITA_RES_ELETR"] and arquivo_parametros.exists():
+        parametros = ler_cadastro_restricoes(arquivo_parametros)
+        if parametros:
+            sistema["param_eletricos"] = ler_series(entradas / "param_eletricos.xlsx", parametros)
     sistema["penalidades"] = ler_penalidades(pasta / "sistema" / "penalidades.yaml")
     arquivo_sae = pasta / "sistema" / "sae.yaml"
     cadastro_sae = parse_yaml(arquivo_sae) if sae_habilitado(config) and arquivo_sae.exists() else None
@@ -640,7 +712,6 @@ def carregar_sistema(pasta, config, saidas=None):
         if habilitada:
             caminho = entradas / f"{arquivos_yaml[chave]}.xlsx"
             sistema[f"{chave}_limites"] = ler_limites(caminho, sistema[chave])
-    validar_cadastros_restricoes(sistema)
     cadastro = ler_cadastro(pasta / "sistema" / "cadastro_uhe.yaml")
     if config["HABILITA_MOD_HIDRO"]:
         alteracoes = modif(entradas / "modifs.xlsx")
@@ -652,6 +723,10 @@ def carregar_sistema(pasta, config, saidas=None):
     utils.draw_upstreams(cadastro, simuladas, saidas / "cascatas.txt", montantes=montantes)
     utils.write_upstream_txt(montantes, saidas / "upstreams.txt")
 
+    periodo = tuple(datetime.strptime(config[k], "%d/%m/%Y %H:%M") for k in ("PER_INI", "PER_FIM"))
+    if config.get("MODO_VALIDACAO"):
+        periodo = (periodo[0], min(periodo[1], periodo[0] + timedelta(hours=11)))
+    sistema["unsi"], series_unsi = cadastro_renovaveis(sistema["unsi"], sistema["sub"])
     sistema.update({
         "config": config,
         "saidas": saidas,
@@ -661,9 +736,13 @@ def carregar_sistema(pasta, config, saidas=None):
                              if config.get("HABILITA_USOS_CONSULTIVOS", True) else []),
         "ute": ler_cadastro(pasta / "sistema" / "cadastro_ute.yaml"),
         "ute_init": ute_init(entradas / "term_init.xlsx"),
-        "demanda": demanda(entradas / "demanda.xlsx", sub=sistema["sub"]),
-        "renovaveis": unsi(entradas / "renovaveis.xlsx", sub=sistema["sub"]),
+        "demanda": demanda(entradas / "demanda.xlsx", sistema["sub"], periodo),
+        "renovaveis": unsi(entradas / "renovaveis.xlsx", sistema["sub"], sistema["unsi"], periodo,series=series_unsi),
         "vazoes": vazoes(entradas / "vazoes.xlsx", "VAZ_INCR"),
         "defluencias": vazoes(entradas / "defluencias.xlsx", "VAZ_DFL"),
     })
+    if config["HABILITA_RES_ELETR"]:
+        arquivo = pasta/"sistema/grupos_eletricos.yaml"
+        expandir_grupos(sistema, ler_cadastro_restricoes(arquivo) if arquivo.exists() else {})
+    validar_cadastros_restricoes(sistema)
     return sistema

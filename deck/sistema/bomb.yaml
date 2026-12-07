@@ -1,28 +1,28 @@
 181:
+  NOME: Sta Cecilia
   SUB: 1
-  NOME: STA CECILIA
-  JUSANTE : 125
+  JUSANTE: 125
+  QMIN: 0.0
   QMAX: 160.0
-  QMIN: 0.0
-  CONS: 0.20
+  CONS: 0.2
 182:
+  NOME: Vigario
   SUB: 1
-  NOME: VIGARIO
   JUSANTE: 181
-  QMAX: 190.0
   QMIN: 0.0
+  QMAX: 190.0
   CONS: 0.44
 109:
+  NOME: Traicao
   SUB: 1
-  NOME: TRAICAO
   JUSANTE: 108
+  QMIN: 0.0
   QMAX: 270.0
-  QMIN: 0.0
-  CONS: 0.30
+  CONS: 0.3
 118:
+  NOME: Pedreira
   SUB: 1
-  NOME: PEDREIRA
   JUSANTE: 109
-  QMAX: 395.0
   QMIN: 0.0
+  QMAX: 395.0
   CONS: 0.25

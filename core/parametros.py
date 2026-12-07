@@ -9,10 +9,10 @@ import pyomo.environ as pyo
 def _series(m, sist):
     nomes = {sub["NOME"]: cod for cod, sub in sist["sub"].items()}
 
-    def vazoes(registros, coluna):
+    def vazoes(registros, coluna, horas):
         return {
             (r["COD"], r["PER"].to_pydatetime()): r[coluna]
-            for r in registros if r["COD"] in m.uhe
+            for r in registros if r["COD"] in m.uhe and r["PER"] in horas
         }
 
     demanda = {
@@ -20,13 +20,15 @@ def _series(m, sist):
         for hora, valores in sist["demanda"].items() for sub, valor in valores.items()
     }
     renovaveis = {
-        (nomes[sub], cod, r["PER"].to_pydatetime()): r[fonte["NOME"]]
+        (nomes[sub], cod, r["PER"].to_pydatetime()): r[cod] if cod in r else r[fonte["NOME"]]
         for sub, registros in sist["renovaveis"].items()
         for r in registros for cod, fonte in sist["unsi"].items()
+        if fonte.get("SUB", nomes[sub]) == nomes[sub] and (cod in r or fonte["NOME"] in r)
     }
     dominio = pyo.NonNegativeReals
-    m.afl = pyo.Param(m.uhe, m.T, initialize=vazoes(sist["vazoes"], "VAZ_INCR"), domain=dominio, default=0)
-    m.qd_ant = pyo.Param(m.uhe, m.T_ant, initialize=vazoes(sist["defluencias"], "VAZ_DFL"), domain=dominio, default=0)
+    m.afl = pyo.Param(m.uhe, m.T, initialize=vazoes(sist["vazoes"], "VAZ_INCR", m.T), domain=dominio, default=0)
+    m.afluencias_regularizadas = {(r["COD"],r["PER"]) for r in sist["vazoes"] if r.get("TIPO_DADVAZ")==3}
+    m.qd_ant = pyo.Param(m.uhe, m.T_ant, initialize=vazoes(sist["defluencias"], "VAZ_DFL", m.T_ant), domain=dominio, default=0)
     m.demanda = pyo.Param(m.real, m.T, initialize=demanda, domain=dominio, default=0)
     m.gen_ren_max = pyo.Param(m.real, m.unsi, m.T, initialize=renovaveis, domain=dominio, default=0)
 
