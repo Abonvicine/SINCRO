@@ -77,7 +77,7 @@ def dados_usina(m, sist, u):
                 pcv=list(m.pcv[u]), jusmed=m.jusmed[u], curva=curva,
                 nivel_jus=nivel_reservatorio_jusante(m, u, None) if curva else None,
                 perda=m.perdas[u], tipo_perda=m.tipo_perdas[u], rho=m.prod[u],
-                grupos=grupos, expoente=cad["FATOR_ENG"], regul=cad["REGUL"],
+                grupos=grupos, expoente=cad["FATOR_ENG"] if sist["config"].get("HABILITA_ENGOLIMENTO_MAXIMO") and not m.engolimento_por_cortes else None, regul=cad["REGUL"],
                 grade=grade, mlt=max(serie[i - 1] for i in meses),
                 fator_q=m.fator_q_fpha[u], lateral_max=m.limite_lateral[u],
                 eng=sist["config"].get("HABILITA_ENGOLIMENTO_MAXIMO", False) and not m.engolimento_por_cortes,

@@ -326,6 +326,9 @@ def converter_fontes(mapa, dc, pasta_ds, grade, destino, nome_estudo):
             decomp.salvar_yaml(sistema/"cortes_decomp.yaml",documento)
             config["HABILITA_FCF"] = True
         config["NOME_ESTUDO"] = nome_estudo
+        if dc is None:
+            from sincro.conversores import fpha_dessem
+            fpha_dessem.converter(ds,caso,config)
         (caso/"config.json").write_text(json.dumps(config,ensure_ascii=False,indent=2),encoding="utf8")
         if dc is not None:
             decomp.salvar_yaml(caso/"mapa_conversor.yaml", mapa)
