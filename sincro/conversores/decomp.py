@@ -516,8 +516,26 @@ def agua(caso,dad,pasta,linhas,previsoes,mes_operativo,*,arquivo_hidr=None,regis
         for h in range(1,dur+1):
             hist.append([c,inicio-h*HORA,inicio-h*HORA,getattr(r,f"vazao_{1+(h-1)//168}")])
     planilha(caso.entradas/"defluencias.xlsx","HIST",["COD","DATA_I","DATA_F","VAZ_DFL"],hist)
+    simuladas = set(codigos)
     for r in dad.ti(df=True).itertuples():
-        usos.extend(intervalos(int(r.codigo_usina),caso.horas,[(-getattr(r,f"taxa_{e}"),"TI") for _,e,_ in caso.horas],False))
+
+        c = int(r.codigo_usina)
+
+        if c not in simuladas:
+            print(
+                f"[AVISO] Registro TI da UHE {c} ignorado: "
+                "usina não simulada."
+            )
+            continue
+
+        usos.extend(intervalos(
+            c,
+            caso.horas,
+            [(-getattr(r, f"taxa_{e}"), "TI")
+            for _, e, _ in caso.horas],
+            False
+        ))
+
     planilha(caso.entradas/"usos_consultivos.xlsx","USOS",["COD","DATA_I","DATA_F","VAZAO","ORIGEM"],usos)
     for r in dad.ve(df=True).itertuples():
         c=int(r.codigo_usina)

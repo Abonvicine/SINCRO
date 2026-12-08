@@ -53,6 +53,12 @@ dependencies = [
     "typing_extensions>=4.0"
 ]
 
+[project.optional-dependencies]
+conversores = [
+    "idecomp",
+    "idessem",
+]
+
 [project.urls]
 Homepage = "https://github.com/Abonvicine/SINCRO"
 Repository = "https://github.com/Abonvicine/SINCRO"

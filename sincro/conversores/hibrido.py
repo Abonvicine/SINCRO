@@ -352,7 +352,7 @@ def converter_fontes(mapa, dc, pasta_ds, grade, destino, nome_estudo):
         elif dc is not None and any(p.name.lower().startswith(("mapcut","cortdeco")) for p in dc.iterdir()):
             mapcut, cortdeco = cortes.ler_deck(dc)
             mapa_fcf = cortes.ler_mapa(mapcut)
-            semana = cortes.semana_acoplamento(mapa_fcf, horas[-1][0])
+            semana = semana_acoplamento(mapa_fcf, horas[-1][0])
             documento, *_ = cortes.converter(mapcut, cortdeco, semana=semana)
             decomp.salvar_yaml(sistema/"cortes_decomp.yaml",documento)
             config["HABILITA_FCF"] = True
