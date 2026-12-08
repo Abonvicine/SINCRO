@@ -2,6 +2,7 @@
 
 import ast
 import operator
+from datetime import datetime
 from math import isfinite
 
 import pyomo.environ as pyo
@@ -62,6 +63,28 @@ FLAGS_HIDRO = {
 }
 
 
+def _horas_selecionadas(declaracao, limites):
+    """Horas não contíguas de uma única média (semana/patamar DECOMP)."""
+    if "HORAS" not in declaracao:
+        return None
+    if declaracao.get("TIPO") != "MEDIA" or len(limites) != 1:
+        raise ValueError("HORAS requer TIPO MEDIA e uma única vigência")
+    bruto = declaracao["HORAS"]
+    if not isinstance(bruto, list) or not bruto:
+        raise ValueError("HORAS deve ser uma lista não vazia de instantes ISO")
+    try:
+        horas = [datetime.fromisoformat(t) for t in bruto]
+    except (ValueError, TypeError) as exc:
+        raise ValueError("HORAS contém instante inválido") from exc
+    inicio, fim, *_ = limites[0]
+    if len(set(horas)) != len(horas) or any(
+        t.tzinfo is not None or t.minute or t.second or t.microsecond
+        or not inicio <= t <= fim for t in horas
+    ):
+        raise ValueError("HORAS repetidas, não horárias ou fora da vigência")
+    return frozenset(horas)
+
+
 def validar_cadastros_restricoes(sistema):
     """Verifica identidades entre arquivos e repetições de uma mesma linha operativa."""
     codigos = {}
@@ -96,6 +119,9 @@ def validar_cadastros_restricoes(sistema):
             termos = tuple(sorted((v.name, coef) for v, coef in zip(repn.linear_vars, repn.linear_coefs)))
             tipo = dados.get("TIPO", "LIMITE") if origem == "hidr_res" else "LIMITE"
             vi = dados.get("VI") if tipo == "VARIACAO" else None
+            selecionadas = _horas_selecionadas(dados, limites)
+            if selecionadas is not None and origem != "hidr_res":
+                raise ValueError(f"{local}: HORAS só é suportado em médias hidráulicas")
             for inicio, fim, inf, sup in limites:
                 # A constante se cancela na diferença entre estágios, exceto na partida com VI.
                 constante = 0 if tipo == "VARIACAO" else repn.constant
@@ -104,6 +130,8 @@ def validar_cadastros_restricoes(sistema):
                          None if sup is None else sup - constante)
                 if temporal:
                     chave += (ast.dump(arvore),)
+                if tipo == "MEDIA" and selecionadas is not None:
+                    chave += (selecionadas,)
                 anteriores = vigencias.setdefault(chave, [])
                 for a, b, anterior in anteriores:
                     repetida = (inicio, fim) == (a, b) if tipo == "MEDIA" else inicio <= b and a <= fim
@@ -152,10 +180,17 @@ def _incluir_limites(model, declaracoes, limites, prefixo, componentes, tipos=No
         restricoes.codigo = codigo
         model.add_component(f"{prefixo}_{codigo}", restricoes)
         expressao = None
+        selecionadas = _horas_selecionadas(declaracao, limites[codigo])
         for inicio, fim, inferior, superior in limites[codigo]:
             horas = [t for t in model.T if inicio <= t <= fim]
             if not horas:
                 continue
+            if selecionadas is not None:
+                if (horas[0] != inicio or horas[-1] != fim
+                        or not selecionadas.issubset(horas)):
+                    raise ValueError(f"{prefixo} {codigo}: média por patamar requer semana completa; "
+                                     "ajuste o horizonte ou desabilite conscientemente as médias")
+                horas = [t for t in horas if t in selecionadas]
             if expressao is None:
                 expressao = _expressao_horaria(declaracao["EXPR"], model, componentes)
             for t, valor in _valores_vigencia(model.T, horas, expressao, tipo, vi):

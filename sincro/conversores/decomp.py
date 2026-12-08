@@ -109,7 +109,29 @@ class Caso:
     def serie(self, arquivo, cod, valores):
         self.linhas[arquivo].extend(intervalos(cod, self.horas, ((valores[e,p],) for _,e,p in self.horas), True))
 
-    def restricao(self, arquivo, cod, expr, valores, finais=False, custo=None):
+    def restricao(self, arquivo, cod, expr, valores, finais=False, custo=None, *, por_patamar=False):
+        if por_patamar:
+            if finais or arquivo != "restricoes_hidraulicas":
+                raise ValueError("Média por patamar requer restrição hidráulica de vazão")
+            inicio = self.horas[0][0]
+            grupos = defaultdict(list)
+            for hora, e, p in self.horas:
+                grupos[e, p].append(hora)
+            for (e, p), par in sorted(valores.items()):
+                if par is None or par == (None, None) or not grupos[e, p]:
+                    continue
+                codigo = f"{cod}_S{e:02d}_P{p}"
+                if codigo in self.cad[arquivo]:
+                    raise ValueError(f"Código repetido {codigo}")
+                dados = {"TIPO": "MEDIA", "EXPR": expr, "PATAMAR": p,
+                         "HORAS": [t.isoformat() for t in grupos[e, p]]}
+                if custo is not None:
+                    dados["CUSTO_FOLGA"] = custo
+                self.cad[arquivo][codigo] = dados
+                a = inicio + timedelta(weeks=e - 1)
+                b = inicio + timedelta(weeks=e) - HORA
+                self.linhas[arquivo].append([codigo, a, b, *par])
+            return
         if cod in self.cad[arquivo]:
             raise ValueError(f"Código repetido {cod}")
         dados = {"TIPO": "LIMITE", "EXPR": expr}
@@ -429,6 +451,8 @@ def hidraulicas(caso,dad,estados,bombas):
                         if eletrica:
                             termo=f"GERH({u})" if pd.isna(t.frequencia) else f"GERH_GRUPO({u},{1 if t.frequencia==50 else 2})"
                         else:
+                            if cab == "hv" and t.tipo != "VARM":
+                                raise ValueError(f"HV {c}: {t.tipo} requer conversão de volume acumulado específica")
                             if t.tipo=="QBOM":
                                 u=bombas[u]
                             termo=f"{t.tipo}({u})"
@@ -444,7 +468,7 @@ def hidraulicas(caso,dad,estados,bombas):
                     variantes[" + ".join(termos)][e,p]=par
             for n,(expr,v) in enumerate(variantes.items(),1):
                 cod=f"{cab.upper()}_{c}"+(f"_{n}" if len(variantes)>1 else "")
-                caso.restricao(arquivo,cod,expr,v,finais=cab=="hv")
+                caso.restricao(arquivo,cod,expr,v,finais=cab=="hv",por_patamar=cab=="hq")
 
 
 def agua(caso,dad,pasta,linhas,previsoes,mes_operativo,*,arquivo_hidr=None,registro=832,
@@ -485,14 +509,14 @@ def agua(caso,dad,pasta,linhas,previsoes,mes_operativo,*,arquivo_hidr=None,regis
         caso.cad["cadastro_uhe"][c] = base[c]
         if pd.notna(r.limite_superior_vertimento):
             caso.restricao("restricoes_hidraulicas",f"UH_VERT_{c}",f"QVER({c})",
-                           {k:(None,float(r.limite_superior_vertimento)) for k in caso.chaves})
+                           {k:(None,float(r.limite_superior_vertimento)) for k in caso.chaves}, por_patamar=True)
         rq = percentuais_rq.get(r.codigo_ree)
         if rq:
             minimo = {k:estados[k[0]][c]["QMIN_HIST"] * getattr(rq, f"vazao_{k[0]}") / 100
                       for k in caso.chaves}
             if any(v > 0 for v in minimo.values()):
                 caso.restricao("restricoes_hidraulicas",f"RQ_{c}",f"QDEF({c})",
-                               {k:(v,None) for k,v in minimo.items() if v>0})
+                               {k:(v,None) for k,v in minimo.items() if v>0}, por_patamar=True)
         hidro_init.append([c,u["NOME"],percentual,0,bool(r.evaporacao==1)])
         valores=[]
         if not converter_afluencias:
@@ -537,13 +561,7 @@ def agua(caso,dad,pasta,linhas,previsoes,mes_operativo,*,arquivo_hidr=None,regis
         ))
 
     planilha(caso.entradas/"usos_consultivos.xlsx","USOS",["COD","DATA_I","DATA_F","VAZAO","ORIGEM"],usos)
-    for r in dad.ve(df=True).itertuples():
-        c=int(r.codigo_usina)
-        valores={}
-        for e,p in caso.chaves:
-            u=estados[e][c]
-            valores[e,p]=(None,u["VOLMIN"]+(u["VOLMAX"]-u["VOLMIN"])*getattr(r,f"volume_{e}")/100)
-        caso.restricao("restricoes_hidraulicas",f"VE_{c}",f"VARM({c})",valores)
+    # VE (volume de espera) intencionalmente não convertido.
     bombas={}
     for l in linhas:
         if l.startswith("UE "):
@@ -611,6 +629,8 @@ def converter(pasta, discretizacao, destino, *, arquivo_hidr=None, registro=832,
         config.update(NOME_ESTUDO=pasta.name,PER_INI=inicio.strftime("%d/%m/%Y %H:%M"),
                       PER_FIM=horas[-1][0].strftime("%d/%m/%Y %H:%M"),PROD_HIDR="CONSTANTE",
                       HABILITA_MOD_HIDRO=True,HABILITA_SAE=False,HABILITA_FCF=False,LIMITAR_POTENCIA_NOMINAL_UHE=True,
+                      HABILITA_RES_HIDRO_MED=("restricoes_hidraulicas" not in etapas_dessem or
+                                               config.get("HABILITA_RES_HIDRO_MED", False)),
                       HABILITA_POLI_JUSANTE=False,HABILITA_ENGOLIMENTO_MAXIMO=False,
                       ENGOLIMENTO_POR_CORTES_FPHA=False,HABILITA_AFOGAMENTO_EXPLICITO=False)
         (novo/"config.json").write_text(json.dumps(config,ensure_ascii=False,indent=2),encoding="utf8")
