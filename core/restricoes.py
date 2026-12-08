@@ -2,7 +2,7 @@
 
 import ast
 import operator
-from datetime import datetime
+from datetime import timedelta
 from math import isfinite
 
 import pyomo.environ as pyo
@@ -63,26 +63,25 @@ FLAGS_HIDRO = {
 }
 
 
-def _horas_selecionadas(declaracao, limites):
-    """Horas não contíguas de uma única média (semana/patamar DECOMP)."""
-    if "HORAS" not in declaracao:
-        return None
-    if declaracao.get("TIPO") != "MEDIA" or len(limites) != 1:
-        raise ValueError("HORAS requer TIPO MEDIA e uma única vigência")
-    bruto = declaracao["HORAS"]
-    if not isinstance(bruto, list) or not bruto:
-        raise ValueError("HORAS deve ser uma lista não vazia de instantes ISO")
-    try:
-        horas = [datetime.fromisoformat(t) for t in bruto]
-    except (ValueError, TypeError) as exc:
-        raise ValueError("HORAS contém instante inválido") from exc
-    inicio, fim, *_ = limites[0]
-    if len(set(horas)) != len(horas) or any(
-        t.tzinfo is not None or t.minute or t.second or t.microsecond
-        or not inicio <= t <= fim for t in horas
-    ):
-        raise ValueError("HORAS repetidas, não horárias ou fora da vigência")
-    return frozenset(horas)
+def _intervalo(declaracao, tipo, hidraulica=True):
+    if "HORAS" in declaracao:
+        raise ValueError("HORAS legado: reconverta o deck para INTERVALO: PATAMAR")
+    modo = declaracao.get("INTERVALO", "PERIODO")
+    if modo not in ("PERIODO", "PATAMAR"):
+        raise ValueError(f"INTERVALO inválido: {modo!r}")
+    if modo == "PATAMAR" and (tipo != "MEDIA" or not hidraulica):
+        raise ValueError("INTERVALO: PATAMAR requer média hidráulica")
+    return modo
+
+
+def _vigencia(registro, modo):
+    if len(registro) != (5 if modo == "PATAMAR" else 4):
+        raise ValueError("Vigência incompatível com INTERVALO/PATAMAR")
+    inicio, fim, inferior, superior = registro[:4]
+    patamar = registro[4] if modo == "PATAMAR" else None
+    if modo == "PATAMAR" and (type(patamar) is not int or patamar <= 0):
+        raise ValueError("PATAMAR deve ser inteiro positivo")
+    return inicio, fim, inferior, superior, patamar
 
 
 def validar_cadastros_restricoes(sistema):
@@ -119,10 +118,9 @@ def validar_cadastros_restricoes(sistema):
             termos = tuple(sorted((v.name, coef) for v, coef in zip(repn.linear_vars, repn.linear_coefs)))
             tipo = dados.get("TIPO", "LIMITE") if origem == "hidr_res" else "LIMITE"
             vi = dados.get("VI") if tipo == "VARIACAO" else None
-            selecionadas = _horas_selecionadas(dados, limites)
-            if selecionadas is not None and origem != "hidr_res":
-                raise ValueError(f"{local}: HORAS só é suportado em médias hidráulicas")
-            for inicio, fim, inf, sup in limites:
+            modo = _intervalo(dados, tipo, origem == "hidr_res")
+            for registro in limites:
+                inicio, fim, inf, sup, patamar = _vigencia(registro, modo)
                 # A constante se cancela na diferença entre estágios, exceto na partida com VI.
                 constante = 0 if tipo == "VARIACAO" else repn.constant
                 inicial = vi - repn.constant if vi is not None else None
@@ -130,8 +128,8 @@ def validar_cadastros_restricoes(sistema):
                          None if sup is None else sup - constante)
                 if temporal:
                     chave += (ast.dump(arvore),)
-                if tipo == "MEDIA" and selecionadas is not None:
-                    chave += (selecionadas,)
+                if tipo == "MEDIA" and modo == "PATAMAR":
+                    chave += ("PATAMAR", patamar)
                 anteriores = vigencias.setdefault(chave, [])
                 for a, b, anterior in anteriores:
                     repetida = (inicio, fim) == (a, b) if tipo == "MEDIA" else inicio <= b and a <= fim
@@ -159,7 +157,7 @@ def _valores_vigencia(tempos, horas, expressao, tipo, vi):
             yield t, expressao(t)
 
 
-def _incluir_limites(model, declaracoes, limites, prefixo, componentes, tipos=None):
+def _incluir_limites(model, declaracoes, limites, prefixo, componentes, tipos=None, patamares=None):
     for codigo, declaracao in declaracoes.items():
         tipo = declaracao.get("TIPO", "LIMITE") if tipos is not None else "LIMITE"
         if tipos is not None:
@@ -180,17 +178,21 @@ def _incluir_limites(model, declaracoes, limites, prefixo, componentes, tipos=No
         restricoes.codigo = codigo
         model.add_component(f"{prefixo}_{codigo}", restricoes)
         expressao = None
-        selecionadas = _horas_selecionadas(declaracao, limites[codigo])
-        for inicio, fim, inferior, superior in limites[codigo]:
+        modo = _intervalo(declaracao, tipo, tipos is not None)
+        for registro in limites[codigo]:
+            inicio, fim, inferior, superior, patamar = _vigencia(registro, modo)
             horas = [t for t in model.T if inicio <= t <= fim]
             if not horas:
                 continue
-            if selecionadas is not None:
+            if modo == "PATAMAR":
                 if (horas[0] != inicio or horas[-1] != fim
-                        or not selecionadas.issubset(horas)):
-                    raise ValueError(f"{prefixo} {codigo}: média por patamar requer semana completa; "
-                                     "ajuste o horizonte ou desabilite conscientemente as médias")
-                horas = [t for t in horas if t in selecionadas]
+                        or len(horas) != (fim-inicio)//timedelta(hours=1)+1):
+                    raise ValueError(f"{prefixo} {codigo}: média por patamar requer vigência completa")
+                if patamares is None or any(t not in patamares for t in horas):
+                    raise ValueError(f"{prefixo} {codigo}: falta classificação em discretizacao.xlsx")
+                horas = [t for t in horas if patamares[t] == patamar]
+                if not horas:
+                    raise ValueError(f"{prefixo} {codigo}: nenhuma hora do patamar {patamar} na vigência")
             if expressao is None:
                 expressao = _expressao_horaria(declaracao["EXPR"], model, componentes)
             for t, valor in _valores_vigencia(model.T, horas, expressao, tipo, vi):
@@ -206,8 +208,8 @@ def _incluir_limites(model, declaracoes, limites, prefixo, componentes, tipos=No
     return model
 
 
-def create_hydro_constraints(model, declaracoes, limites, tipos=FLAGS_HIDRO):
-    return _incluir_limites(model, declaracoes, limites, "RH", HIDRAULICAS, tipos)
+def create_hydro_constraints(model, declaracoes, limites, tipos=FLAGS_HIDRO, *, patamares=None):
+    return _incluir_limites(model, declaracoes, limites, "RH", HIDRAULICAS, tipos, patamares)
 
 
 def create_electrical_constraints(model, declaracoes, limites):

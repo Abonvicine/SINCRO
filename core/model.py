@@ -43,7 +43,8 @@ def build(sist):
 
     tipos = tipos_hidro_habilitados(config)
     if tipos:
-        create_hydro_constraints(model, sist["hidr_res"], sist["hidr_res_limites"], tipos)
+        create_hydro_constraints(model, sist["hidr_res"], sist["hidr_res_limites"], tipos,
+                                 patamares=sist.get("patamares"))
     if config["HABILITA_RES_ELETR"]:
         vincular_series(model, sist.get("param_eletricos", {}))
         create_electrical_constraints(model, sist["elec_res"], sist["elec_res_limites"])

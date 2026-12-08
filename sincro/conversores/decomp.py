@@ -113,24 +113,22 @@ class Caso:
         if por_patamar:
             if finais or arquivo != "restricoes_hidraulicas":
                 raise ValueError("Média por patamar requer restrição hidráulica de vazão")
+            if cod in self.cad[arquivo]:
+                raise ValueError(f"Código repetido {cod}")
             inicio = self.horas[0][0]
-            grupos = defaultdict(list)
-            for hora, e, p in self.horas:
-                grupos[e, p].append(hora)
+            grupos = {(e, p) for _, e, p in self.horas}
+            dados = {"TIPO": "MEDIA", "INTERVALO": "PATAMAR", "EXPR": expr}
+            if custo is not None:
+                dados["CUSTO_FOLGA"] = custo
+            self.cad[arquivo][cod] = dados
             for (e, p), par in sorted(valores.items()):
-                if par is None or par == (None, None) or not grupos[e, p]:
+                if par is None or par == (None, None):
                     continue
-                codigo = f"{cod}_S{e:02d}_P{p}"
-                if codigo in self.cad[arquivo]:
-                    raise ValueError(f"Código repetido {codigo}")
-                dados = {"TIPO": "MEDIA", "EXPR": expr, "PATAMAR": p,
-                         "HORAS": [t.isoformat() for t in grupos[e, p]]}
-                if custo is not None:
-                    dados["CUSTO_FOLGA"] = custo
-                self.cad[arquivo][codigo] = dados
+                if (e, p) not in grupos:
+                    raise ValueError(f"{cod}: patamar {p} ausente no estágio {e}")
                 a = inicio + timedelta(weeks=e - 1)
                 b = inicio + timedelta(weeks=e) - HORA
-                self.linhas[arquivo].append([codigo, a, b, *par])
+                self.linhas[arquivo].append([cod, a, b, *par, p])
             return
         if cod in self.cad[arquivo]:
             raise ValueError(f"Código repetido {cod}")
@@ -157,7 +155,12 @@ class Caso:
         for nome in ("alterar_hidro", "alterar_term"):
             planilha_alteracoes(self.entradas / (nome + ".xlsx"), self.linhas[nome])
         for nome in ("restricoes_eletricas", "restricoes_hidraulicas"):
-            planilha(self.entradas / (nome+".xlsx"), "LIM", LIMITES, self.linhas[nome])
+            linhas = self.linhas[nome]
+            if nome == "restricoes_hidraulicas":
+                linhas = [list(r) + [None] if len(r) == 5 else r for r in linhas]
+                planilha(self.entradas / (nome+".xlsx"), "LIM", LIMITES + ["PATAMAR"], linhas)
+            else:
+                planilha(self.entradas / (nome+".xlsx"), "LIM", LIMITES, linhas)
         for nome in ("demanda","renovaveis","param_eletricos"):
             planilha(self.entradas / (nome+".xlsx"), "Series", SERIES, self.linhas[nome])
         for nome, dados in self.cad.items():

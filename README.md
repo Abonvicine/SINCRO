@@ -189,7 +189,7 @@ sincro -converter decomp DC202612-sem1 --discretizacao discretizacao.xlsx -o SIN
 
 O comando lê a revisão indicada por `caso.dat` e grava o caso em uma pasta nova. A planilha exige `ESTAGIO` (sequencial a partir de 1), `PER` (data e hora do Excel), `DUR` (horas inteiras) e `PATAMAR` (1, 2 ou 3). O primeiro intervalo começa às 00h da data DT. Os intervalos são consecutivos. O arquivo de vazões informa quantas semanas de sete dias antecedem o estágio mensal. A conversão descarta o estágio mensal com aviso, mesmo quando a última semana atravessa o fim do mês civil.
 
-As previsões de afluência vêm de `vazoes.rvX`. A planilha de usos consultivos identifica as retiradas de irrigação por `ORIGEM=TI` e os incrementos negativos por `ORIGEM=VAZ_INCR`. O cadastro de geração usa as UH de curto prazo. Os registros AC alimentam a planilha de alterações hidráulicas. Os registros CT/TG fornecem GTMIN, disponibilidade e CVU por estágio e patamar na planilha térmica. Os parques equivalentes de `renovaveis.csv` e as parcelas de MMGD dos registros PQ têm códigos próprios. A conversão expande os aliases elétricos, as fórmulas especiais e as RE/LU/FU. As restrições hidráulicas são do tipo `LIMITE`. Os limites HV de volume útil se aplicam ao encerramento dos estágios completos. IA fornece a capacidade física de intercâmbio. HE é omitido da conversão.
+As previsões de afluência vêm de `vazoes.rvX`. A planilha de usos consultivos identifica as retiradas de irrigação por `ORIGEM=TI` e os incrementos negativos por `ORIGEM=VAZ_INCR`. O cadastro de geração usa as UH de curto prazo. Os registros AC alimentam a planilha de alterações hidráulicas. Os registros CT/TG fornecem GTMIN, disponibilidade e CVU por estágio e patamar na planilha térmica. Os parques equivalentes de `renovaveis.csv` e as parcelas de MMGD dos registros PQ têm códigos próprios. A conversão expande os aliases elétricos, as fórmulas especiais e as RE/LU/FU. As restrições HQ, RQ e de vertimento UH são médias por patamar. Os limites HV de volume útil se aplicam ao encerramento dos estágios completos. Os registros VE não são convertidos. IA fornece a capacidade física de intercâmbio. HE é omitido da conversão.
 
 O caso horário usa produtividade hidráulica constante por estágio e a representação de rede do SINCRO. As usinas UH marcadas `NW` pertencem ao acoplamento de médio prazo. O conversor deixa FD e MP fora do cadastro, usa o parque térmico dos CT e desabilita a FCF. O objetivo do despacho horário cobre o custo no horizonte convertido. A comparação de resultados com o DECOMP deve considerar também suas perdas de rede, função de produção e acoplamento de médio prazo. [Manual do Usuário DECOMP, capítulos 3.4 e 3.7](https://cepel.br/wp-content/uploads/2022/05/DECOMP_ManualUsuario_v31-Dez2021.pdf) · [CEPEL, restrições elétricas especiais](https://see.cepel.br/manual/libs/latest/restricoes_operativas/restricoes_eletrica/restricoes_eletrica.html)
 
@@ -355,3 +355,17 @@ Em `entradas/contratos.xlsx`, preencha a aba `LIM` com uma linha por contrato e 
 `LINF` e `LSUP` usam MW, `PRECO` usa R$/MWh e as rampas usam MW/h. Um mínimo em branco vale zero. Um máximo ou uma rampa em branco deixa o respectivo limite livre. Fora das vigências, o despacho é zero. Informe `INICIAL` em MW quando houver rampa na primeira hora. O preço de compra aumenta o custo e o preço de venda gera receita. O balanço recebe importações e desconta exportações. Use `CONTRATO(65)` para referenciar o despacho positivo em uma expressão elétrica.
 
 O conversor lê CI, CE e os fatores FE do ENTDADOS e aplica a grade TM às séries. Converte rampas percentuais em MW/h usando o limite superior vigente. Para registros referidos a barras de rede, passe `--mapa-barras barras.yaml` ao conversor DESSEM (exemplo de linha: `1234: 1`). O mapa híbrido aceita `equivalencias.barras_submercados`, com a barra como chave e o submercado como valor. A saída `saidas/contratos.xlsx` apresenta despacho, preço e custo líquido por hora e contrato.
+
+
+### Médias hidráulicas por patamar
+
+Declare `TIPO: MEDIA`, `INTERVALO: PATAMAR` e `EXPR` no YAML.
+Na aba `LIM` de `restricoes_hidraulicas.xlsx`, informe `COD`, `DATA_I`,
+`DATA_F`, `LINF`, `LSUP` e `PATAMAR` (inteiro positivo). Cada linha
+limita a média das horas daquele patamar na vigência inclusiva.
+A classificação horária vem exclusivamente de `entradas/discretizacao.xlsx`
+(`PER`, `DUR`, `PATAMAR`). A grade deve cobrir o horizonte sem lacunas ou
+sobreposições, e cada vigência ativa deve estar totalmente contida nele.
+Patamar ausente na vigência gera erro. `INTERVALO: PERIODO` (padrão)
+preserva a média convencional; deixe `PATAMAR` em branco nos demais tipos.
+Decks com o campo `HORAS` da implementação anterior devem ser reconvertidos.

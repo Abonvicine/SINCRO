@@ -9,6 +9,7 @@ import pandas as pd
 import pyomo.environ as pyo
 
 from .contratos import INATIVO, ler_contratos
+from .patamares import ler_patamares, inteiro_positivo, hora_valida
 from sincro import DECK_PADRAO
 from sincro.dados.alteracoes import Cadastro, hidro
 from sincro.dados import utils
@@ -591,8 +592,10 @@ def ler_limites(caminho, declaracoes):
 
     limites = {codigo: [] for codigo in declaracoes}
     linhas_lidas = {}
-    for linha, valores in enumerate(tabela[colunas].itertuples(index=False, name=None), 2):
-        codigo, inicio, fim, inferior, superior = valores
+    if "PATAMAR" not in tabela:
+        tabela["PATAMAR"] = ""
+    for linha, valores in enumerate(tabela[colunas + ["PATAMAR"]].itertuples(index=False, name=None), 2):
+        codigo, inicio, fim, inferior, superior, patamar = valores
         origem = f"{caminho.name}, linha {linha} ({codigo})"
         if codigo not in declaracoes:
             raise ValueError(f"{origem}: código ausente no YAML")
@@ -607,8 +610,21 @@ def ler_limites(caminho, declaracoes):
             raise ValueError(f"{origem}: preencha LINF ou LSUP com um valor numérico")
         if inferior is not None and superior is not None and inferior > superior:
             raise ValueError(f"{origem}: LINF maior que LSUP")
+        dados = declaracoes[codigo]
+        modo = dados.get("INTERVALO", "PERIODO")
+        vazio = pd.isna(patamar) or patamar == ""
         periodo = (inicio.to_pydatetime(), fim.to_pydatetime(), inferior, superior)
-        chave = (codigo, periodo)
+        if modo == "PATAMAR":
+            if dados.get("TIPO") != "MEDIA" or not inteiro_positivo(patamar):
+                raise ValueError(f"{origem}: média por patamar requer PATAMAR inteiro positivo")
+            if not hora_valida(inicio) or not hora_valida(fim):
+                raise ValueError(f"{origem}: vigência por patamar requer horas inteiras")
+            periodo += (int(patamar),)
+            chave = (codigo, periodo[0], periodo[1], int(patamar))
+        else:
+            if not vazio:
+                raise ValueError(f"{origem}: PATAMAR requer INTERVALO: PATAMAR e TIPO: MEDIA")
+            chave = (codigo, periodo)
         if chave in linhas_lidas:
             raise ValueError(f"{origem}: vigência duplicada na linha {linhas_lidas[chave]}")
         linhas_lidas[chave] = linha
@@ -728,6 +744,14 @@ def carregar_sistema(pasta, config, saidas=None, *, gravar_saidas=True):
             caminho = entradas / f"{arquivos_yaml[chave]}.xlsx"
             sistema[f"{chave}_limites"] = ler_limites(caminho, sistema[chave])
     periodo = tuple(datetime.strptime(config[k], "%d/%m/%Y %H:%M") for k in ("PER_INI", "PER_FIM"))
+    # A grade só é necessária para médias por patamar habilitadas e vigentes.
+    if "MEDIA" in tipos_hidro_habilitados(config) and any(
+        dados.get("TIPO") == "MEDIA" and dados.get("INTERVALO") == "PATAMAR"
+        and any(a <= periodo[1] and b >= periodo[0]
+                for a, b, *_ in sistema.get("hidr_res_limites", {}).get(c, ()))
+        for c, dados in sistema["hidr_res"].items()
+    ):
+        sistema["patamares"] = ler_patamares(entradas / "discretizacao.xlsx", periodo)
     arquivo_contratos = pasta / "sistema" / "contratos.yaml"
     sistema["contratos"] = ler_contratos(
         ler_cadastro_restricoes(arquivo_contratos) if arquivo_contratos.exists() else {},
