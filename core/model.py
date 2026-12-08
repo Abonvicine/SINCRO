@@ -1,6 +1,7 @@
 import pyomo.environ as pyo
 
 from .balancos import create_physical_constraints, create_operative_constraints
+from .contratos import criar_contratos
 from .conjuntos import create_sets
 from .lpp import incluir_lpp, lpp_habilitada, vincular_series
 from .custos import create_future_cost_constraint, create_objective
@@ -27,6 +28,7 @@ def build(sist):
     create_sets(model, sist)
     create_params(model, sist)
     create_var(model, sist)
+    criar_contratos(model, sist.get('contratos', {}))
     if sae_habilitado(config):
         criar_sae(model, sist.get("sae", {}))
     else:

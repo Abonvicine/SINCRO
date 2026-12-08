@@ -31,6 +31,7 @@ from openpyxl.styles import Font, PatternFill
 
 from sincro import DECK_PADRAO
 from sincro.conversores.cortes import selecionar
+from sincro.conversores.tempo_dessem import JanelaTM, ler_tm
 
 HORA = timedelta(hours=1)
 PROJETO = DECK_PADRAO
@@ -73,30 +74,11 @@ def ler_deck(deck):
     raise ValueError("Informe uma pasta ou um deck ZIP válido.")
 
 
-def horizonte(arquivos):
-    datas = [re.fullmatch(r"\s*(\d{1,2})\s+(\d{1,2})\s+(\d{1,2})\s+(\d{4})\s*", linha)
-             for linha in arquivos["VAZOES"]]
-    datas = [m for m in datas if m]
-    if len(datas) != 1:
-        raise ValueError("DADVAZ: data inicial (hora, dia, mês e ano) ausente ou ambígua.")
-    hora, dia, mes, ano = map(int, datas[0].groups())
-    inicio = datetime(ano, mes, dia, hora)
-    fim = inicio
-    bombas = {}
-    for linha in arquivos["DADGER"]:
-        if linha.startswith("USIE "):
-            bombas[int(linha[4:8])] = int(linha[28:32])
-        if linha.startswith("TM "):
-            dia, hora, meia, duracao = linha.split()[1:5]
-            if (int(dia), int(hora), int(meia)*30) != (fim.day, fim.hour, fim.minute):
-                raise ValueError(f"TM incompatível com a sequência temporal em {fim}: {linha}")
-            duracao = float(duracao)
-            if not math.isfinite(duracao) or duracao <= 0:
-                raise ValueError(f"Duração inválida: {linha}")
-            fim += timedelta(hours=duracao)
-    if fim <= inicio or fim.minute or fim.second or fim.microsecond:
-        raise ValueError("O horizonte TM precisa conter horas completas.")
-    return inicio, fim, bombas
+def horizonte(arquivos, estagios=None):
+    if estagios is None:
+        estagios = ler_tm(arquivos)
+    bombas = {int(linha[4:8]): int(linha[28:32]) for linha in arquivos["DADGER"] if linha.startswith("USIE ")}
+    return estagios[0].inicio, estagios[-1].fim, bombas
 
 
 def instante(campo, inicio, fim):
@@ -247,7 +229,7 @@ def volume_da_cota(planta, limites):
     return resultado
 
 
-def preparar(r, inicio, fim, plantas, bombas, usie):
+def preparar(r, inicio, fim, plantas, bombas, usie, janela):
     if r.natureza not in ("L", "V") or r.intervalo not in ("P", "D") or r.janela not in ("", "0"):
         raise ForaDoCadastro("Tipo, janela de variação ou histórico semanal sem equivalente direto.")
     notas = unicodedata.normalize("NFKD", " ".join(r.notas)).encode("ascii", "ignore").decode().lower()
@@ -256,9 +238,14 @@ def preparar(r, inicio, fim, plantas, bombas, usie):
         raise ForaDoCadastro("Valor condicionado, flexibilizado ou específico da operação descrita na fonte.")
     if not r.vigencias or not r.elementos:
         raise ForaDoCadastro("Declaração sem elementos ou vigências.")
-    if any(a.minute or b.minute for a,b,_ in r.vigencias):
+    if r.tipo != "LIMITE" and any(a.minute or b.minute for a,b,_ in r.vigencias):
         raise ForaDoCadastro("Fronteira de meia hora sem representação horária exata.")
-    parcial = any((a,b) != (inicio,fim) for a,b,_ in r.vigencias)
+    coberto = inicio
+    for a,b,_ in sorted(r.vigencias, key=lambda vigencia: vigencia[0]):
+        if a > coberto:
+            break
+        coberto = max(coberto,b)
+    parcial = coberto < fim
     if parcial and not re.search(r"outorga|resolucao|diretriz", notas):
         raise ForaDoCadastro("Vigência parcial sem indicação de regra estrutural na fonte.")
 
@@ -311,17 +298,23 @@ def preparar(r, inicio, fim, plantas, bombas, usie):
             elif v == 2:
                 inferior, superior = [None if x is None else lo+(hi-lo)*x/100 for x in valores]
                 r.motivos.add("Percentual útil convertido em volume total (hm³).")
+        if inferior is not None and superior is not None and inferior > superior:
+            raise ValueError(f"OPERUH {r.codigo}: LINF maior que LSUP.")
+        while a < b:
+            horas[a] = inferior, superior
+            a += HORA/2 if r.tipo == "LIMITE" else HORA
+    if r.tipo == "LIMITE":
+        pares = janela.limites_horarios([horas.get(t) for t in janela.amostras])
+        horas = {t:v for t,v in zip(janela.amostras[::2], pares) if v is not None}
+    if r.tipo != "VARIACAO":
+        for t, (inferior, superior) in horas.items():
             if inferior is not None and inferior <= minimo:
                 inferior = None
                 r.motivos.add("LINF coberto pelo domínio físico.")
             if superior is not None and superior >= maximo:
                 superior = None
                 r.motivos.add("LSUP coberto pelo domínio físico.")
-        if inferior is not None and superior is not None and inferior > superior:
-            raise ValueError(f"OPERUH {r.codigo}: LINF maior que LSUP.")
-        while a < b:
-            horas[a] = inferior, superior
-            a += HORA
+            horas[t] = inferior, superior
     if r.tipo == "MEDIA":
         for dia, itens in groupby(sorted(horas), key=datetime.date):
             valores = [horas[h] for h in itens]
@@ -330,19 +323,19 @@ def preparar(r, inicio, fim, plantas, bombas, usie):
     return horas
 
 
-def selecionar_limites(regras, inicio, fim, plantas, bombas, usie):
+def selecionar_limites(regras, inicio, fim, plantas, bombas, usie, janela):
     candidatos = defaultdict(list)
     for r in regras.values():
         if r.excluida:
             continue
         try:
-            horas = preparar(r, inicio, fim, plantas, bombas, usie)
+            horas = preparar(r, inicio, fim, plantas, bombas, usie, janela)
             codigos = {u for u,_,_,_ in r.elementos}
             limites = sorted({t for u,(datas,_) in getattr(plantas,"vigencias",{}).items()
                               if u in codigos for t in datas if inicio < t < fim})
             for a,b in zip(limites, limites[1:] + [fim]):
                 efetivas = {u: plantas.em(u,a) for u in plantas}
-                novos = preparar(r, inicio, fim, efetivas, bombas, usie)
+                novos = preparar(r, inicio, fim, efetivas, bombas, usie, janela)
                 horas.update({t:v for t,v in novos.items() if a <= t < b})
         except ForaDoCadastro as exc:
             r.excluida = True
@@ -455,10 +448,11 @@ def converter(deck, saida=".", *, projeto=PROJETO, sobrescrever=False, periodo=N
         if destino.exists() and not sobrescrever:
             raise FileExistsError(f"{destino} já existe. Use --sobrescrever para substituí-lo.")
     arquivos = ler_deck(deck)
-    inicio, fim, usie = horizonte(arquivos)
+    estagios = ler_tm(arquivos)
+    inicio, fim, usie = horizonte(arquivos, estagios)
     regras, fonte = ler_operuh(arquivos["OPERUH"], inicio, fim)
     plantas, bombas = cadastro(Path(projeto))
-    vencedores = selecionar_limites(regras, inicio, fim, plantas, bombas, usie)
+    vencedores = selecionar_limites(regras, inicio, fim, plantas, bombas, usie, JanelaTM(estagios, inicio, fim))
     if periodo is not None:
         de, ate = periodo
         if not inicio <= de < ate <= fim:

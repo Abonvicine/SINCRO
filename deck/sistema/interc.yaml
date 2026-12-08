@@ -1,49 +1,58 @@
-12:
-  12>02:
-    NOME: 12>02
-    LIM: 99999.0
-  12>01:
-    NOME: 12>01
-    LIM: 99999.0
-2:
-  02>12:
-    NOME: 02>12
-    LIM: 99999.0
-4:
-  04>11:
-    NOME: 04>11
-    LIM: 99999.0
-11:
-  11>04:
-    NOME: 11>04
-    LIM: 99999.0
-  11>03:
-    NOME: 11>03
-    LIM: 99999.0
-  11>01:
-    NOME: 11>01
-    LIM: 99999.0
-3:
-  03>11:
-    NOME: 03>11
-    LIM: 99999.0
-  03>01:
-    NOME: 03>01
-    LIM: 99999.0
 1:
-  01>11:
-    NOME: 01>11
-    LIM: 99999.0
-  01>12:
-    NOME: 01>12
-    LIM: 99999.0
-  01>03:
-    NOME: 01>03
-    LIM: 99999.0
-  01>50:
-    NOME: 01>50
-    LIM: 99999.0
+  "01>03":
+    NOME: FSENE
+    LIM: 99999
+  "01>04":
+    NOME: FETXG+FTRXG
+    LIM: 99999
+  "01>11":
+    NOME: FSECO 
+    LIM: 99999
+  "01>12":
+    NOME: -RSE
+    LIM: 99999
+  "01>50":
+    NOME: SUDESTE-ANDE
+    LIM: 99999
+
+2:
+  "02>12":
+    NOME: FSUL
+    LIM: 99999
+
+3:
+  "03>01":
+    NOME: FNESE
+    LIM: 99999
+  "03>11":
+    NOME: FNEN
+    LIM: 99999
+
+4:
+  "04>01":
+    NOME: FXGET+FXGTR
+    LIM: 99999
+  "04>11":
+    NOME: EXPN_CA
+    LIM: 99999
+
+11:
+  "11>01":
+    NOME: FNS
+    LIM: 99999
+  "11>03":
+    NOME: FNNE 
+    LIM: 99999
+
+12:
+  "12>01":
+    NOME: RSE
+    LIM: 99999
+  "12>02":
+    NOME: RSUL
+    LIM: 99999
+
 50:
-  50>01:
-    NOME: 50>01
-    LIM: 99999.0
+  "50>01":
+    NOME: FZZIN
+    LIM: 99999

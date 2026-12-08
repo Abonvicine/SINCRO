@@ -1,0 +1,72 @@
+grade:
+  1: {nv: 2, nq: 5}  # CAMARGOS
+  6: {nv: 2, nq: 5}  # FURNAS
+  7: {nv: 2, nq: 5}  # M. DE MORAES
+  14: {nv: 2, nq: 5}  # CACONDE
+  17: {nv: 2, nq: 5}  # MARIMBONDO
+  18: {nv: 2, nq: 5}  # A. VERMELHA
+  20: {nv: 2, nq: 5}  # BATALHA
+  21: {nv: 2, nq: 5}  # SERRA FACAO
+  22: {nv: 2, nq: 5}  # BOCAINA
+  24: {nv: 2, nq: 5}  # EMBORCACAO
+  25: {nv: 2, nq: 5}  # NOVA PONTE
+  26: {nv: 2, nq: 5}  # MIRANDA
+  27: {nv: 2, nq: 5}  # CAPIM BRANC1
+  29: {nv: 2, nq: 5}  # CORUMBA IV
+  30: {nv: 2, nq: 5}  # CORUMBA I
+  31: {nv: 2, nq: 5}  # ITUMBIARA
+  33: {nv: 2, nq: 5}  # SAO SIMAO
+  34: {nv: 2, nq: 5}  # I. SOLTEIRA
+  37: {nv: 2, nq: 5}  # BARRA BONITA
+  40: {nv: 2, nq: 5}  # PROMISSAO
+  43: {nv: 2, nq: 5}  # TRES IRMAOS
+  47: {nv: 2, nq: 5}  # A.A. LAYDNER
+  49: {nv: 2, nq: 5}  # CHAVANTES
+  57: {nv: 2, nq: 5}  # MAUA
+  58: {nv: 2, nq: 5}  # SAO JERONIMO
+  61: {nv: 2, nq: 5}  # CAPIVARA
+  71: {nv: 2, nq: 5}  # STA CLARA PR
+  74: {nv: 2, nq: 5}  # G.B. MUNHOZ
+  76: {nv: 2, nq: 5}  # SEGREDO
+  77: {nv: 2, nq: 5}  # SLT.SANTIAGO
+  85: {nv: 2, nq: 5}  # PAI QUERE
+  86: {nv: 2, nq: 5}  # BARRA GRANDE
+  88: {nv: 2, nq: 5}  # SAO ROQUE
+  89: {nv: 2, nq: 5}  # GARIBALDI
+  90: {nv: 2, nq: 5}  # CAMPOS NOVOS
+  91: {nv: 2, nq: 5}  # MACHADINHO
+  93: {nv: 2, nq: 5}  # PASSO FUNDO
+  95: {nv: 2, nq: 5}  # QUEBRA QUEIX
+  111: {nv: 2, nq: 5}  # PASSO REAL
+  115: {nv: 2, nq: 5}  # G.P. SOUZA
+  120: {nv: 2, nq: 5}  # JAGUARI
+  121: {nv: 2, nq: 5}  # PARAIBUNA
+  122: {nv: 2, nq: 5}  # SANTA BRANCA
+  123: {nv: 2, nq: 5}  # FUNIL
+  135: {nv: 2, nq: 5}  # P. ESTRELA
+  148: {nv: 2, nq: 5}  # IRAPE
+  155: {nv: 2, nq: 5}  # RETIRO BAIXO
+  156: {nv: 2, nq: 5}  # TRES MARIAS
+  162: {nv: 2, nq: 5}  # QUEIMADO
+  169: {nv: 2, nq: 5}  # SOBRADINHO
+  172: {nv: 2, nq: 5}  # ITAPARICA
+  189: {nv: 2, nq: 5}  # P. CAVALO
+  190: {nv: 2, nq: 5}  # B. ESPERANCA
+  203: {nv: 2, nq: 5}  # CORUMBA III
+  216: {nv: 2, nq: 5}  # CUBATAO
+  227: {nv: 2, nq: 5}  # SINOP
+  251: {nv: 2, nq: 5}  # SERRA MESA
+  257: {nv: 2, nq: 5}  # PEIXE ANGIC
+  272: {nv: 2, nq: 5}  # CURUA-UNA
+  275: {nv: 2, nq: 5}  # TUCURUI
+  276: {nv: 2, nq: 5}  # RONDON II
+  277: {nv: 2, nq: 5}  # BALBINA
+  278: {nv: 2, nq: 5}  # MANSO
+  279: {nv: 2, nq: 5}  # SAMUEL
+  288: {nv: 2, nq: 5}  # BELO MONTE
+  290: {nv: 2, nq: 5}  # ESPORA
+  311: {nv: 2, nq: 5}  # CACU
+  314: {nv: 2, nq: 5}  # PIMENTAL
+influencias:
+  # vazaolateral.csv: Pimental e o posto 314 influenciam o canal de fuga de Belo Monte.
+  288: {turbinamento: 1, vertimento: 1, incrementais: {314: 0.07}, defluencias: {314: 1}}

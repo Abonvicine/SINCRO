@@ -329,7 +329,7 @@ def _gerar_relatorios(m, config, saidas):
 
     read_data.report(m, config, outpath=saidas)
 
-    return dict(unidade="R$", termica=value(m.ct), deficit=value(m.cdef), vertimento=value(m.pen_vert),
+    return dict(unidade="R$", termica=value(m.ct), contratos=value(getattr(m, 'custo_contratos', 0)), deficit=value(m.cdef), vertimento=value(m.pen_vert),
                 turbinamento=value(m.pen_turb), vertimento_turbina=value(m.pen_vert_turbina), desvio=value(m.pen_desvio),
                 movimentacao_sae=value(m.pen_sae), intercambio=value(m.pen_interc), corte_renovavel=value(m.pen_corte),
                 folgas_operativas=value(m.pen_slack), folgas_fisicas=value(m.pen_fisica),
@@ -474,7 +474,7 @@ def _resolver(sistema, saidas, highs, inviabilidades):
     registrar(inviabilidades, "parcelas_objetivo", **parcelas)
     registrar(inviabilidades, "resumo", etapa=etapa, termino=status, violacoes=ajustes, com_folgas=manter_folgas)
     
-    custo_imediato = (parcelas["termica"] + parcelas["deficit"]) / 1000
+    custo_imediato = (parcelas["termica"] + parcelas.get("contratos", 0) + parcelas["deficit"]) / 1000
     custo_futuro = parcelas["custo_futuro"] / 1000
     objetivo = parcelas["total"] / 1000
     penalidades = objetivo - custo_imediato - custo_futuro

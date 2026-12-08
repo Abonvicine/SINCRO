@@ -11,7 +11,7 @@ HIDRAULICAS = {
     "VARM": "v", "QTUR": "u", "QVER": "s", "QDES": "dv",
     "QBOM": "b", "QDEF": "qd", "GHID": "gh",
 }
-ELETRICAS = {"GERH": "gh", "GERH_GRUPO": "gh_maq", "GERT": "gt", "INT": "itc",
+ELETRICAS = {"CONTRATO": "contrato", "GERH": "gh", "GERH_GRUPO": "gh_maq", "GERT": "gt", "INT": "itc",
              "SAE": "sae_liquido", "DEMANDA": "demanda", "RENOVAVEIS": "ren",
              "OFERTA_RENOVAVEL": "gen_ren_max"}
 OPERADORES = {

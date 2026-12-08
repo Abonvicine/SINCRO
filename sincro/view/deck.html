@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SINCRO · Editor de deck</title><link rel="icon" href="/favicon.png"><link rel="stylesheet" href="/view.css"><link rel="stylesheet" href="/deck.css"><script defer src="/deck.js"></script></head>
+<body><header><div class="brand"><img src="/sincro.svg" alt="SINCRO"><span>Editor de deck</span></div><span class="local"><b></b> Painel local</span></header>
+<div class="layout"><aside><h2>Estudo</h2><strong id="study"></strong><label class="search">Buscar arquivo<input type="search" id="search"></label><nav id="files" aria-label="Arquivos do deck"></nav></aside>
+<main><small class="eyebrow" id="folder">Estudo</small><h1 id="title">Dados de entrada</h1>
+<div class="filters"><label id="sheetBox" hidden>Aba<select id="sheet"></select></label>
+<button id="override" hidden></button><button id="append" hidden>Adicionar linha</button><button id="reload">Recarregar</button><button id="save" disabled>Salvar alterações</button></div>
+<p id="notice" role="status" aria-live="polite"></p><section id="workspace" hidden><textarea id="source" spellcheck="false" aria-label="Conteúdo do arquivo"></textarea>
+<div id="gridBox" hidden><div class="scroll"><table id="grid"></table></div><div class="paging"><button id="prev">Anterior</button><span id="page"></span><button id="next">Próxima</button></div></div></section>
+</main></div></body></html>

@@ -439,7 +439,7 @@ async function showObjective(s,host,token){
   host.append(statCards([["Objetivo · mil R$",money(amounts.total)],["Térmicas · mil R$",money(amounts.termica)],
     ["Déficit · mil R$",money(amounts.deficit)],["Penalidades · mil R$",money(pen)]]));
   const panel=section("Composição do objetivo");
-  const parts=[["Geração térmica",amounts.termica],["Déficit",amounts.deficit],["Penalidades",pen],["Custo futuro (FCF)",amounts.custo_futuro]];
+  const parts=[["Geração térmica",amounts.termica],["Contratos líquidos",amounts.contratos || 0],["Déficit",amounts.deficit],["Penalidades",pen],["Custo futuro (FCF)",amounts.custo_futuro]];
   panel.append(table(["Parcela","Valor (mil R$)","Participação"],parts.map(([k,v])=>[k,money(v),share(v)])));
   if(exact)panel.append(node("p","Diferença entre o objetivo do solver e a soma das parcelas: "+
     money(amounts.total-parts.reduce((sum,[,v])=>sum+v,0))+" mil R$."));

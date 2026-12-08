@@ -70,6 +70,7 @@ def verificar_referencias(sistema, diagnosticos):
     reais = {s for s, sub in sistema["sub"].items() if sub["TIPO"] == "REAL"}
     renovaveis = {(u["SUB"], cod) for cod,u in sistema["unsi"].items()}
     dominios = {
+        "CONTRATO": sistema.get("contratos", {}),
         **dict.fromkeys(HIDRAULICAS, hidros), "GERH": hidros, "GERT": termicas,
         "GERH_GRUPO": {(u,g) for u in hidros for g in range(1,6)},
         "INT": {tuple(map(int, k.split(">"))) for rede in sistema["interc"].values() for k in rede},

@@ -62,6 +62,8 @@ def _balanco_eletrico(m):
 
     def balanco(m, sub, t):
         oferta = m.gh_sub[sub, t] + m.gt_sub[sub, t] + m.itc_net[sub, t]
+        if hasattr(m, "saldo_contratos"):
+            oferta += m.saldo_contratos[sub, t]
         if sub in m.real:
             return (oferta + m.ren_tot[sub, t] + m.df[sub, t] - m.demand_bomb_tot[sub, t]
                     + sum(m.sae_liquido[i, t] for i in m.sae_sub[sub]) == m.demanda[sub, t])

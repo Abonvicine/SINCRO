@@ -61,12 +61,7 @@ class Hibrido(TestCase):
             self.assertIn(1,fontes.cadastro(caso,"unsi"))
             fontes.termicas(ds,eletricas)
             self.assertEqual(len(fontes.cadastro(caso,"cadastro_ute")),97)
-            with self.assertRaisesRegex(ValueError,"equivalencias.contratos"):
-                fontes.restricoes_eletricas(ds,eletricas,{},dict(renovaveis="DESSEM"))
-            # Somente para verificar a leitura dos segmentos. Estas expressões
-            # sintéticas não são uma correspondência física dos contratos.
-            fe = ds.dad.fe(df=True).codigo_contrato.unique()
-            fontes.restricoes_eletricas(ds,eletricas,{"contratos":{int(c):"0" for c in fe}},dict(renovaveis="DESSEM"))
+            fontes.restricoes_eletricas(ds,eletricas,{},dict(renovaveis="DESSEM"))
             lpp = fontes.cadastro(caso,"restricoes_lpp")
             self.assertEqual(len(lpp),9)
             self.assertEqual(lpp["LPP_101"]["CURVAS"][0]["CORTES"][0],[1,5000,0,0])

@@ -10,6 +10,7 @@ import pandas as pd
 import yaml
 
 from sincro.conversores import cortes, decomp, fontes_dessem, restricoes
+from sincro.conversores.tempo_dessem import JanelaTM, ler_tm
 from sincro import DECK_PADRAO
 
 # As etapas DECOMP usam o conversor semanal. Somente adaptadores implementados
@@ -20,6 +21,11 @@ ETAPAS = {
     "restricoes_hidraulicas", "termicas", "rede", "demanda", "renovaveis",
     "restricoes_eletricas_e_parametros", "cortes_fcf", "custo_deficit",
 }
+
+
+def validar_barras(grupo):
+    if not isinstance(grupo, dict) or any(type(k) != int or type(v) != int for k, v in grupo.items()):
+        raise ValueError("O mapa de barras exige códigos inteiros de barra e submercado")
 
 
 class LeitorMapa(yaml.SafeLoader):
@@ -77,9 +83,12 @@ def mapa_projeto(raiz):
         if fonte not in ("DECOMP", "DESSEM"):
             raise ValueError(f"{nome}: origem deve ser DECOMP ou DESSEM")
     equivalencias = mapa.get("equivalencias", {})
-    if not isinstance(equivalencias,dict) or set(equivalencias)-{"contratos","renovaveis"}:
-        raise ValueError("Equivalências aceitas: contratos e renovaveis")
-    for grupo in equivalencias.values():
+    if not isinstance(equivalencias,dict) or set(equivalencias)-{"contratos","renovaveis","barras_submercados"}:
+        raise ValueError("Equivalências aceitas: contratos, renovaveis e barras_submercados")
+    for nome, grupo in equivalencias.items():
+        if nome == "barras_submercados":
+            validar_barras(grupo)
+            continue
         if not isinstance(grupo,dict) or any(type(k)!=int or not isinstance(v,str) or not v.strip() for k,v in grupo.items()):
             raise ValueError("Cada equivalência exige código inteiro e expressão SINCRO")
     dc, ds = (caminho(raiz, decks[n]) for n in ("DECOMP", "DESSEM"))
@@ -106,9 +115,16 @@ class Dessem:
         return caminho(self.pasta, self.indice[nome])
 
     @cached_property
-    def horizonte(self):
+    def estagios_tm(self):
         arquivos = {n: self.arquivo(n).read_text("latin1").splitlines() for n in ("VAZOES", "DADGER")}
-        return restricoes.horizonte(arquivos)[:2]
+        return ler_tm(arquivos)
+
+    @cached_property
+    def horizonte(self):
+        return self.estagios_tm[0].inicio, self.estagios_tm[-1].fim
+
+    def janela_tm(self, horas):
+        return JanelaTM(self.estagios_tm, horas[0][0], horas[-1][0] + decomp.HORA)
 
     @cached_property
     def dad(self):
@@ -142,9 +158,9 @@ class Dessem:
     def series(self, tabela, horas, coluna, entidade, *, sinal=1, ausencia=None):
         """Última declaração vigente por meia hora, agregada por duração."""
         resultado = []
+        janela = self.janela_tm(horas)
+        amostras = janela.amostras
         for codigo, grupo in tabela.groupby(entidade):
-            meia = timedelta(minutes=30)
-            amostras = pd.date_range(horas[0][0], periods=2*len(horas), freq="30min")
             valores = pd.Series(ausencia if ausencia is not None else float("nan"), index=amostras, dtype=float)
             for r in grupo.itertuples():
                 ini, fim = self.instante(r,"inicial"), self.instante(r,"final")
@@ -153,7 +169,7 @@ class Dessem:
                 valores.loc[(amostras >= ini) & (amostras < fim)] = sinal * float(getattr(r,coluna))
             if valores.isna().any():
                 raise ValueError(f"{coluna} sem cobertura para {codigo} em {valores[valores.isna()].index[0]}")
-            medias = [(float((valores[t] + valores[t+meia])/2),) for t,_,_ in horas]
+            medias = [(float(v),) for v in janela.medias_horarias(valores)]
             resultado.append((int(codigo), medias))
         return resultado
 
@@ -313,8 +329,7 @@ def converter_fontes(mapa, dc, pasta_ds, grade, destino, nome_estudo):
             if "termicas" in selecionadas:
                 fontes_dessem.termicas(ds,eletricas)
             if "restricoes_eletricas_e_parametros" in selecionadas:
-                fontes_dessem.restricoes_eletricas(ds,eletricas,mapa.get("equivalencias",{}),etapas,
-                                                  ignorar_contratos=dc is None)
+                fontes_dessem.restricoes_eletricas(ds,eletricas,mapa.get("equivalencias",{}),etapas)
             eletricas.salvar()
         if "bombeamento" in selecionadas:
             bombas = {}

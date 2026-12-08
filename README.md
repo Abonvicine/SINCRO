@@ -135,6 +135,8 @@ python -m unittest discover -s tests -v
 
 Execute `sincro -template` no diretório onde deseja criar `deck_modelo.zip`. Extraia o ZIP para obter a pasta `deck/` com `config.json`, `entradas/` e `sistema/`. Execute `sincro -run "./deck"` para gerar as primeiras saídas. O comando de template preserva um ZIP de mesmo nome que já exista no destino.
 
+Abra o editor local de entradas com `sincro -deck "caminho/do/deck"`. Escolha um arquivo na barra lateral. Planilhas permitem selecionar abas, editar células e adicionar ou excluir linhas. JSON e YAML têm edição de texto. Para alterar parâmetros de UHE ou UTE, abra o cadastro e siga o atalho para a respectiva planilha de alterações. O botão **Salvar alterações** grava o arquivo selecionado. Use `--porta` para escolher a porta, `--sem-navegador` para exibir apenas o endereço e Ctrl+C para encerrar o servidor.
+
 Execute `sincro -validar deck` para conferir o horizonte completo antes do despacho. O comando lê os cadastros, as séries e as alterações vigentes, verifica referências e monta o PL em memória. Ele identifica limites contraditórios, linhas incompatíveis com os limites das variáveis e diferenças de escala entre coeficientes da mesma linha. Os diagnósticos aparecem no terminal, com código de saída 1 para erros e 0 para sucesso ou apenas avisos. A verificação é estática e dispensa o solver. A viabilidade conjunta de todas as restrições depende do despacho.
 
 Copie a pasta `deck/` para criar outro estudo. Em cada deck, configure o horizonte, a modelagem e o solver em `config.json`. Coloque as séries temporais em `entradas/` e os cadastros em `sistema/`.
@@ -199,7 +201,7 @@ Para converter somente o deck DESSEM descompactado, use
 sincro -converter dessem DS_CCEE_012026_SEMREDE_RV0D01 -o SINCRO-DESSEM
 ```
 
-O conversor obtém a grade horária dos registros TM. Use `--discretizacao arquivo.xlsx` para fornecer uma grade que comece no início do estudo. A conversão omite RE que usam contratos FE e LPP dependentes dessas RE. Na janela anterior ao estudo, cada ligação entre UHE usa o tempo TVIAG declarado. Horas com DEFANT incompleto geram alerta. A planilha recebe a média das meias-horas disponíveis e omite horas inteiramente ausentes. O modelo usa zero para uma defluência histórica ausente.
+O conversor lê os estágios TM a partir do início do DADVAZ e gera um estágio SINCRO de uma hora para cada hora do horizonte. Duas meias-horas contribuem igualmente para o valor horário. Um estágio de várias horas repete seu parâmetro em cada hora. Havendo valores numéricos distintos dentro desse estágio, usa-se sua média ponderada pela duração. Na transição entre patamares na mesma hora, o rótulo corresponde à primeira meia-hora. Use `--discretizacao arquivo.xlsx` para fornecer uma grade que comece no início do estudo. Os fatores FE das restrições elétricas usam o despacho horário dos contratos CI/CE, inclusive nas LPP dependentes. Na janela anterior ao estudo, cada ligação entre UHE usa o tempo TVIAG declarado. Horas com DEFANT incompleto geram alerta. A planilha recebe a média das meias-horas disponíveis e omite horas inteiramente ausentes. O modelo usa zero para uma defluência histórica ausente.
 
 ### Conversão híbrida DECOMP e DESSEM
 
@@ -213,7 +215,7 @@ O mapa separa o cadastro hidráulico das modificações e do estado inicial. A e
 
 Dados operativos precisam cobrir as datas da grade. O exemplo usa o cadastro de elevatórias USIE do DESSEM de janeiro e os dados operativos do DECOMP de dezembro. Dados semanais usam o patamar numérico da planilha. Séries de potência do DESSEM usam a média das duas meias-horas. A representação térmica é agregada por usina, com CVU único. Vínculos de unidade incompatíveis com essa representação e postos sem previsão geram erro. Lacunas no histórico de defluências do DESSEM geram alerta. Na afluência regularizada do DADVAZ, o balanço considera que a contribuição das defluências a montante já está incluída. [Manual do Usuário DESSEM, seção DADVAZ](https://www.cepel.br/wp-content/uploads/2025/05/DESSEM_ManualUsuario_v21.pdf#page=46)
 
-Quando uma expressão elétrica usa um contrato FE ou uma renovável cujo código pertence ao outro deck, declare a expressão equivalente em `equivalencias.contratos` ou `equivalencias.renovaveis`. Cada entrada associa o código inteiro na fonte da restrição a uma expressão com os códigos do caso resultante. Essa correspondência requer conhecer a entidade física. Números iguais nos dois decks podem designar entidades distintas. A origem dos cortes usa o par MAPCUT/CORTDECO. A FCF fica desabilitada quando o deck DECOMP selecionado não fornece esses arquivos.
+Quando uma renovável pertence ao outro deck, declare a expressão equivalente em `equivalencias.renovaveis`. Para FE, a conversão usa o contrato do DESSEM. Uma entrada explícita em `equivalencias.contratos` substitui a expressão desse fator FE. Cada entrada associa o código inteiro na fonte da restrição a uma expressão com os códigos do caso resultante. Essa correspondência requer conhecer a entidade física. Números iguais nos dois decks podem designar entidades distintas. A origem dos cortes usa o par MAPCUT/CORTDECO. A FCF fica desabilitada quando o deck DECOMP selecionado não fornece esses arquivos.
 
 ### Estrutura do projeto
 
@@ -331,3 +333,25 @@ O SINCRO é um software de pesquisa independente, disponibilizado sem garantias,
   <strong>SINCRO</strong><br>
   Simulador Individualizado e Cronológico da Operação
 </p>
+
+## Contratos de importação e exportação
+
+Em `sistema/contratos.yaml`, cada código inteiro identifica uma compra (`CI`) ou uma venda (`CE`) e seu submercado. O exemplo cadastra uma importação com despacho anterior de 20 MW.
+
+```yaml
+65:
+  NOME: Compra fronteira
+  TIPO: CI
+  SUB: 1
+  INICIAL: 20
+```
+
+Em `entradas/contratos.xlsx`, preencha a aba `LIM` com uma linha por contrato e vigência. As datas são horas inteiras, com início e fim inclusivos. Por exemplo, a linha abaixo permite importar de 10 a 50 MW durante três horas.
+
+| COD | DATA_I | DATA_F | LINF | LSUP | PRECO | RAMPA_DESCIDA | RAMPA_SUBIDA |
+|---|---|---|---:|---:|---:|---:|---:|
+| 65 | 01/01/2026 00:00 | 01/01/2026 02:00 | 10 | 50 | 120 | 5 | 10 |
+
+`LINF` e `LSUP` usam MW, `PRECO` usa R$/MWh e as rampas usam MW/h. Um mínimo em branco vale zero. Um máximo ou uma rampa em branco deixa o respectivo limite livre. Fora das vigências, o despacho é zero. Informe `INICIAL` em MW quando houver rampa na primeira hora. O preço de compra aumenta o custo e o preço de venda gera receita. O balanço recebe importações e desconta exportações. Use `CONTRATO(65)` para referenciar o despacho positivo em uma expressão elétrica.
+
+O conversor lê CI, CE e os fatores FE do ENTDADOS e aplica a grade TM às séries. Converte rampas percentuais em MW/h usando o limite superior vigente. Para registros referidos a barras de rede, passe `--mapa-barras barras.yaml` ao conversor DESSEM (exemplo de linha: `1234: 1`). O mapa híbrido aceita `equivalencias.barras_submercados`, com a barra como chave e o submercado como valor. A saída `saidas/contratos.xlsx` apresenta despacho, preço e custo líquido por hora e contrato.

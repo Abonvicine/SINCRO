@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from sincro.conversores import decomp, restricoes
+from sincro.conversores import contratos_dessem, decomp, restricoes
 
 SUB = {"SE":1, "S":2, "NE":3, "N":4, "FC":11, "IV":12, "ANDE":50}
 
@@ -42,7 +42,7 @@ def validar_referencias(sistema):
     uhes = set(sistema["uhe_init"])
     subs = {c for c,s in sistema["sub"].items() if s["TIPO"]=="REAL"}
     fontes = {(f["SUB"],c) for c,f in sistema["unsi"].items()}
-    dominios = {"GERH":uhes,"GERT":set(sistema["ute_init"]),"DEMANDA":subs,
+    dominios = {"CONTRATO":set(sistema.get("contratos",{})),"GERH":uhes,"GERT":set(sistema["ute_init"]),"DEMANDA":subs,
                 "RENOVAVEIS":fontes,"OFERTA_RENOVAVEL":fontes,
                 "PARAM":set(sistema.get("param_eletricos",{})),
                 "GERH_GRUPO":{(c,g) for c in uhes for g in range(1,6)},
@@ -118,11 +118,12 @@ def rede(ds, eletricas):
 
 def renovaveis(ds, caso, horas):
     usinas, subs, series = {}, {}, {}
-    inicio = horas[0][0]
+    janela = ds.janela_tm(horas)
+    inicio = janela.amostras[0]
     @lru_cache(None)
     def indice(dia,hora,meia):
         t = restricoes.instante(f"{dia:>2} {hora or '0':>2} {meia or '0'}",*ds.horizonte)
-        return max(0,min(2*len(horas),int((t-inicio)/timedelta(minutes=30))))
+        return max(0,min(len(janela.amostras),int((t-inicio)/timedelta(minutes=30))))
     for tag,*v in decomp.cards(ds.arquivo("EOLICA")):
         c = int(v[0])
         if tag == "EOLICA":
@@ -131,14 +132,14 @@ def renovaveis(ds, caso, horas):
             subs[c] = SUB[v[1]]
         elif tag == "EOLICA-GERACAO":
             if c not in series:
-                series[c] = np.full(2*len(horas),np.nan)
+                series[c] = np.full(len(janela.amostras),np.nan)
             series[c][indice(*v[1:4]):indice(*v[4:7])] = float(v[7])
     dados, linhas = {}, []
     for c,(nome,corte) in usinas.items():
         if c not in series or np.isnan(series[c]).any():
             raise ValueError(f"EOLICA {c}: série incompleta no horizonte solicitado")
         dados[c] = dict(NOME=f"{nome} ({c})",HABILITA_CORTE=corte,SUB=subs[c])
-        medias = series[c].reshape(-1,2).mean(axis=1)
+        medias = janela.medias_horarias(series[c])
         linhas.extend(decomp.intervalos(c,horas,[(float(v),) for v in medias],True))
     salvar(caso,"unsi",dados)
     decomp.planilha(caso/"entradas/renovaveis.xlsx","Series",decomp.SERIES,linhas)
@@ -277,7 +278,7 @@ def termicas(ds, eletricas):
     decomp.planilha(eletricas.caso/"entradas/term_init.xlsx","UTE",["COD","NOME","TEMPO","STATUS"],init)
 
 
-def restricoes_eletricas(ds, eletricas, equivalencias, fontes, *, ignorar_contratos=False):
+def restricoes_eletricas(ds, eletricas, equivalencias, fontes):
     caso, horas = eletricas.caso, eletricas.horas
     eletricas.remover(("RE_","ESPECIAL_","RI_"))
     parametros, linhas = {}, []
@@ -297,18 +298,13 @@ def restricoes_eletricas(ds, eletricas, equivalencias, fontes, *, ignorar_contra
     termos = defaultdict(list)
     defs = ds.dad.re(df=True)
     lu = ds.dad.lu(df=True)
-    fe = ds.dad.fe(df=True)
-    excluidas = set(fe.codigo_restricao) if ignorar_contratos and fe is not None else set()
-    if excluidas:
-        decomp.mensagem("AVISO", f"RE com contratos FE ignoradas: {sorted(map(int,excluidas))}")
+    contratos = contratos_dessem.converter(ds, caso, horas, equivalencias)
     for tag in ("fh","ft","fi","fr","fc","fe"):
         tabela = getattr(ds.dad,tag)(df=True)
         if tabela is None:
             continue
         for r in tabela.itertuples():
             c = int(r.codigo_restricao)
-            if c in excluidas:
-                continue
             if tag == "fh":
                 u = int(r.codigo_usina)
                 termo = f"GERH({u})" if pd.isna(r.codigo_conjunto) or not r.codigo_conjunto else f"GERH_GRUPO({u},{int(r.codigo_conjunto)})"
@@ -320,9 +316,9 @@ def restricoes_eletricas(ds, eletricas, equivalencias, fontes, *, ignorar_contra
                 termo = f'PARAM("DE_{int(r.codigo_demanda_especial)}")'
             elif tag == "fe":
                 u = int(r.codigo_contrato)
-                if u not in equivalencias.get("contratos",{}):
+                if u not in contratos and u not in equivalencias.get("contratos",{}):
                     raise ValueError(f"RE {c}: informe equivalencias.contratos.{u} para o contrato FE")
-                termo = equivalencias["contratos"][u]
+                termo = equivalencias.get("contratos", {}).get(u, f"CONTRATO({u})")
             else:
                 u = int(r.codigo_usina)
                 if fontes["renovaveis"] == "DESSEM":
@@ -343,38 +339,31 @@ def restricoes_eletricas(ds, eletricas, equivalencias, fontes, *, ignorar_contra
                       for i in range(0,len(partes),2)]
         return partes[0]
     if defs is not None and lu is not None:
+        janela = ds.janela_tm(horas)
         for c,grupo in lu.groupby("codigo_restricao"):
-            if c in excluidas:
-                continue
             declaracoes = defs[defs.codigo_restricao == c]
             vigencias = [(ds.instante(r,"inicial"),ds.instante(r,"final")) for r in declaracoes.itertuples()]
             limites = [(ds.instante(r,"inicial"),ds.instante(r,"final"),decomp.limites(r.limite_inferior,r.limite_superior)) for r in grupo.itertuples()]
             variantes = {}
-            for i,(t,_,_) in enumerate(horas):
-                for meia in (0,30):
-                    h = t + timedelta(minutes=meia)
-                    if not any(a<=h<b for a,b in vigencias):
-                        continue
-                    par = next((v for a,b,v in reversed(limites) if a<=h<b),(None,None))
-                    if par == (None,None):
-                        continue
-                    expr = expressao(c,h)
-                    vs = variantes.setdefault(expr,[None]*len(horas))
-                    ant = vs[i]
-                    if ant:
-                        inf = [x for x in (ant[0],par[0]) if x is not None]
-                        sup = [x for x in (ant[1],par[1]) if x is not None]
-                        par = (max(inf,default=None),min(sup,default=None))
-                    vs[i] = par
+            for i,h in enumerate(janela.amostras):
+                if not any(a<=h<b for a,b in vigencias):
+                    continue
+                par = next((v for a,b,v in reversed(limites) if a<=h<b),(None,None))
+                if par == (None,None):
+                    continue
+                expr = expressao(c,h)
+                if expr not in variantes:
+                    variantes[expr] = [None] * len(janela.amostras)
+                variantes[expr][i] = par
             for n,(expr,vs) in enumerate(variantes.items(),1):
-                eletricas.adicionar(f"RE_{c}_{n}",expr,vs)
+                eletricas.adicionar(f"RE_{c}_{n}",expr,janela.limites_horarios(vs))
     salvar(caso,"param_eletricos",parametros)
     decomp.planilha(caso/"entradas/param_eletricos.xlsx","Series",decomp.SERIES,linhas)
     if "RSTLPP" in ds.indice:
-        lpp(ds,caso,horas,termos,expressao,excluidas)
+        lpp(ds,caso,horas,termos,expressao)
 
 
-def lpp(ds,caso,horas,termos,expressao,excluidas):
+def lpp(ds,caso,horas,termos,expressao):
     ini, fim = horas[0][0], horas[-1][0]+decomp.HORA
     def referencia(tipo, numero):
         if tipo == "CARGA":
@@ -387,23 +376,10 @@ def lpp(ds,caso,horas,termos,expressao,excluidas):
         return expressao(c,ini)
     dados = {}
     registros = ds.arquivo("RSTLPP").read_text("latin1").splitlines()
-    ignoradas = set()
-    for linha in registros:
-        v = linha.split()
-        if v and v[0] in ("RSTSEG","ADICRS"):
-            if int(v[3]) in excluidas or (v[4]=="RELE" and int(v[5]) in excluidas):
-                ignoradas.add(int(linha[15:19]))
-        elif v and v[0]=="PARAM" and v[2]=="RELE" and int(v[3]) in excluidas:
-            ignoradas.add(int(v[1]))
-    if ignoradas:
-        decomp.mensagem("AVISO", f"LPP dependentes das RE com FE ignoradas: {sorted(ignoradas)}")
     for linha in registros:
         if not linha.strip() or linha.lstrip().startswith("&"):
             continue
         tag,*v = linha.split()
-        codigo = int(linha[15:19]) if tag in ("RSTSEG","ADICRS") else int(v[0])
-        if codigo in ignoradas:
-            continue
         if tag in ("RSTSEG","ADICRS"):
             c = int(linha[15:19])
             if linha[19] != "1":

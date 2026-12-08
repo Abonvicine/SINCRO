@@ -8,6 +8,7 @@ import yaml
 import pandas as pd
 import pyomo.environ as pyo
 
+from .contratos import INATIVO, ler_contratos
 from sincro import DECK_PADRAO
 from sincro.dados.alteracoes import Cadastro, hidro
 from sincro.dados import utils
@@ -551,6 +552,7 @@ def report(m,config, outpath=DECK_PADRAO / "saidas"):
                 "gt": gt,
                 "ren": ren,
                 "interc_net": interc,
+                "contratos_liquidos": pyo.value(m.saldo_contratos[s, t]) if hasattr(m, 'saldo_contratos') else 0,
                 "deficit": deficit,
                 "demanda": demanda,
                 "carga_sae": carga_sae,
@@ -565,6 +567,16 @@ def report(m,config, outpath=DECK_PADRAO / "saidas"):
 
     df = pd.DataFrame(rows)
 
+    if getattr(m, 'contratos', ()):
+        despachos = []
+        for c in m.contratos:
+            dados = m.dados_contratos[c]
+            for t in m.T:
+                potencia = pyo.value(m.contrato[c, t])
+                preco = dados["HORAS"].get(t, INATIVO)[2]
+                despachos.append(dict(COD=c, SUB=dados["SUB"], TIPO=dados["TIPO"], PER=t, MW=potencia,
+                                      PRECO=preco, CUSTO=(1 if dados["TIPO"] == "CI" else -1)*preco*potencia))
+        pd.DataFrame(despachos).to_excel(f"{outpath}/contratos.xlsx", index=False)
     df.to_excel(f"{outpath}/balanco_submercado.xlsx", index=False)   
     return None         
 
@@ -716,6 +728,10 @@ def carregar_sistema(pasta, config, saidas=None, *, gravar_saidas=True):
             caminho = entradas / f"{arquivos_yaml[chave]}.xlsx"
             sistema[f"{chave}_limites"] = ler_limites(caminho, sistema[chave])
     periodo = tuple(datetime.strptime(config[k], "%d/%m/%Y %H:%M") for k in ("PER_INI", "PER_FIM"))
+    arquivo_contratos = pasta / "sistema" / "contratos.yaml"
+    sistema["contratos"] = ler_contratos(
+        ler_cadastro_restricoes(arquivo_contratos) if arquivo_contratos.exists() else {},
+        entradas / "contratos.xlsx", sistema["sub"], periodo)
     arquivo_hidro = entradas / "alterar_hidro.xlsx" if config.get("HABILITA_MOD_HIDRO", True) else None
     cadastro = Cadastro(ler_cadastro(pasta / "sistema/cadastro_uhe.yaml"), arquivo_hidro, *periodo)
     iniciais_term = ute_init(entradas / "term_init.xlsx")

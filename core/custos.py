@@ -181,7 +181,7 @@ def create_objective(model, penalidades):
     m.pen_slack = pyo.Expression(expr=0)
     m.pen_fisica = pyo.Expression(expr=0)
     # A função objetivo é expressa em milhares de reais (1000 $).
-    m.obj = pyo.Objective(expr=(m.ct + m.cdef + m.fcf + m.pen_vert + m.pen_turb + m.pen_desvio
+    m.obj = pyo.Objective(expr=(m.ct + getattr(m, 'custo_contratos', 0) + m.cdef + m.fcf + m.pen_vert + m.pen_turb + m.pen_desvio
                                 + m.pen_vert_turbina + m.pen_sae + m.pen_interc + m.pen_corte + m.pen_slack + m.pen_fisica) / 1000,
                           sense=pyo.minimize)
     return model

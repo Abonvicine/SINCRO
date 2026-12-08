@@ -10,7 +10,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="sincro", description="Executa estudos e consulta resultados do SINCRO."
     )
-    comandos = parser.add_subparsers(dest="comando", required=True, metavar="{-run,-validar,-converter,-view,-template}")
+    comandos = parser.add_subparsers(dest="comando", required=True, metavar="{-run,-validar,-deck,-converter,-view,-template}")
     comandos.add_parser("template", prog="sincro -template", help="Gera deck_modelo.zip no diretório atual")
     run = comandos.add_parser("run", prog="sincro -run", help="Executa um deck SINCRO")
     run.add_argument("deck", type=Path, help="Pasta com config.json, entradas e sistema")
@@ -18,12 +18,18 @@ def main(argv=None):
     validar = comandos.add_parser("validar", prog="sincro -validar", help="Verifica a consistência do deck")
     validar.add_argument("deck", type=Path, help="Pasta com config.json, entradas e sistema")
 
+    deck = comandos.add_parser("deck", prog="sincro -deck", help="Visualiza e edita as entradas do deck")
+    deck.add_argument("caminho", type=Path, help="Pasta com config.json, entradas e sistema")
+    deck.add_argument("--porta", type=int, default=0)
+    deck.add_argument("--sem-navegador", action="store_true")
+
     converter = comandos.add_parser("converter", prog="sincro -converter", help="Converte dados do DESSEM ou DECOMP")
     tipos = converter.add_subparsers(required=True, dest="tipo")
     dessem = tipos.add_parser("dessem", help="Converte um deck DESSEM descompactado")
     dessem.add_argument("deck", type=Path)
     dessem.add_argument("-o","--saida",type=Path,required=True,help="Pasta nova para o caso SINCRO")
     dessem.add_argument("--discretizacao",type=Path,help="Grade horária (padrão: registros TM)")
+    dessem.add_argument("--mapa-barras", type=Path, help="YAML associando cada barra de contrato ao submercado")
     hibrido = tipos.add_parser("hibrido", help="Combina os decks conforme mapa_conversor.yaml")
     hibrido.add_argument("projeto", type=Path, help="Pasta do mapa, decks e discretização")
     cortes = tipos.add_parser("cortes", help="Converte os cortes da FCF em YAML")
@@ -39,10 +45,14 @@ def main(argv=None):
     view.add_argument("--sem-navegador", action="store_true")
 
     argumentos = list(sys.argv[1:] if argv is None else argv)
-    if argumentos and argumentos[0] in ("-run", "-validar", "-converter", "-view", "-template"):
+    if argumentos and argumentos[0] in ("-run", "-validar", "-deck", "-converter", "-view", "-template"):
         argumentos[0] = argumentos[0][1:]
     args = parser.parse_args(argumentos)
     try:
+        if args.comando == "deck":
+            from sincro.editor import abrir_editor
+            abrir_editor(args.caminho, args.porta, args.sem_navegador)
+            return 0
         if args.comando == "validar":
             from sincro.validacao import validar
             return validar(args.deck)
@@ -55,7 +65,7 @@ def main(argv=None):
         if args.comando == "converter":
             if args.tipo == "dessem":
                 from sincro.conversores.dessem import converter as converter_dessem
-                destino = converter_dessem(args.deck,args.saida,args.discretizacao)
+                destino = converter_dessem(args.deck,args.saida,args.discretizacao,args.mapa_barras)
                 mensagem("OK", f"Caso SINCRO criado em {destino}")
                 return 0
             if args.tipo == "hibrido":

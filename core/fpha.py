@@ -12,6 +12,8 @@ from sincro.terminal import mensagem
 
 """Hiperplanos da função de produção hidrelétrica"""
 
+TOL_COEF_FPHA = 1e-7
+
 def preparar_laterais(m, sist):
 
     influencias = (sist["dados_fpha"].get("influencias") or {})
@@ -197,6 +199,13 @@ def construir(d):
         return {"planos":[[0,0,0,0]], "qmax_grade":0, "produtividade_max":0}
     if d.get("corte_efetivo"):
         cortes.append([teto_cadastro, 0.0, 0.0, 0.0])
+
+    # Aplica tolerancia de coeficientes
+
+    cortes = np.asarray(cortes, dtype=float)
+
+    cortes[:, 1:] = np.where(np.abs(cortes[:, 1:]) < TOL_COEF_FPHA,0.0,cortes[:, 1:])
+    
     return {"alfa": alfa, "rmse_grade_mw": float(np.sqrt(np.mean((alfa * estimada - exata)**2))),
             "janela_volume_hm3": [inicio, inicio + largura],
             "pontos_volume_hm3": v.tolist(), "pontos_vazao_m3s": q.tolist(),
@@ -209,7 +218,7 @@ def assinatura(obj):
     return hashlib.sha256(bruto.encode()).hexdigest()
 
 def obter_cortes(dados, caminho, reutilizar, *, gravar=True):
-    versao = 3
+    versao = 4
     chave = assinatura([versao, dados])
     if reutilizar and caminho.exists():
         try:
