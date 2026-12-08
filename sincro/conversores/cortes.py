@@ -154,14 +154,99 @@ def ler_deck(caminho: Path) -> tuple[bytes, bytes]:
             return z.read(selecionar(nomes, "mapcut")), z.read(selecionar(nomes, "cortdeco"))
     raise ValueError("Informe uma pasta ou um deck ZIP válido.")
 
+def exportar_todas_semanas(mapcut, cortdeco, destino,
+                          sobrescrever=False):
+
+    mapa = ler_mapa(mapcut)
+    destino = Path(destino)
+
+    destino.mkdir(parents=True, exist_ok=True)
+
+    total = 0
+
+    for semana in range(1, mapa.semanas + 1):
+
+        for no in nos_do_estagio(mapa, semana):
+
+            if mapa.ultimos[no - 1] == 0:
+                print(
+                    f"[AVISO] Semana {semana}, "
+                    f"nó {no}: sem cortes."
+                )
+                continue
+
+            doc, _, _, ids = converter(
+                mapcut,
+                cortdeco,
+                semana=semana,
+                no=no
+            )
+
+            arquivo = destino / (
+                f"cortes_sem{semana:02d}_no{no:03d}.yaml"
+            )
+
+            conteudo = yaml.safe_dump(
+                doc,
+                sort_keys=False,
+                allow_unicode=True
+            )
+
+            if yaml.safe_load(conteudo) != doc:
+                raise ValueError(
+                    f"Falha na validação de {arquivo.name}"
+                )
+
+            modo = "w" if sobrescrever else "x"
+
+            with arquivo.open(modo, encoding="utf-8") as f:
+
+                f.write(
+                    f"# MAPCUT início "
+                    f"{mapa.inicio.isoformat()}, "
+                    f"estágio {semana}, nó {no}.\n"
+                )
+
+                f.write(conteudo)
+
+            print(
+                f"[OK] Semana {semana:02d} | "
+                f"Nó {no:03d} | "
+                f"Cortes: {len(ids):5d} | "
+                f"{arquivo.name}"
+            )
+
+            total += 1
+
+    if total == 0:
+        raise ValueError("Nenhum corte disponível.")
+
+    print(f"[OK] {total} arquivos de FCF gerados.")
+
+    return total
 
 def configurar_argumentos(parser):
     parser.add_argument("deck", nargs="?", type=Path, help="Deck ZIP ou pasta")
     parser.add_argument("--mapcut", type=Path, help="Arquivo MAPCUT avulso")
     parser.add_argument("--cortdeco", "--cortedeco", type=Path, help="Arquivo CORTDECO avulso")
-    parser.add_argument("--semana", type=int, default=1, help="Estágio semanal (padrão: 1)")
+
+    periodo = parser.add_mutually_exclusive_group()
+
+    periodo.add_argument(
+        "--semana",
+        type=int,
+        default=1,
+        help="Estágio semanal (padrão: 1)"
+    )
+
+    periodo.add_argument(
+        "--todas",
+        action="store_true",
+        help="Exporta os cortes de todas as semanas e nós"
+    )
+    
     parser.add_argument("--no", type=int, help="Nó do estágio, se houver mais de um")
-    parser.add_argument("-o", "--output", type=Path, default=Path("cortes_decomp.yaml"))
+    parser.add_argument("-o", "--output", type=Path, default=None, help="Arquivo YAML ou diretório para exportação em lote")
     parser.add_argument("--sobrescrever", action="store_true", help="Permite substituir YAML existente")
 
 
@@ -173,6 +258,26 @@ def executar(args, parser):
             mb, cb = args.mapcut.read_bytes(), args.cortdeco.read_bytes()
         else:
             parser.error("Informe o deck OU os dois arquivos --mapcut e --cortdeco.")
+
+        if args.todas:
+
+            if args.no is not None:
+                raise ValueError(
+                    "--no não pode ser utilizado com --todas"
+                )
+
+            exportar_todas_semanas(
+                mb,
+                cb,
+                destino=args.output or Path("cortes"),
+                sobrescrever=args.sobrescrever
+            )
+
+            return 0
+
+        if args.output is None:
+            args.output = Path("cortes_decomp.yaml")
+    
         doc, mapa, no, ids = converter(mb, cb, args.semana, args.no)
         # Preserva a ordenação dos códigos e a precisão float64 (round-trip).
         conteudo = yaml.safe_dump(doc, sort_keys=False, allow_unicode=True)

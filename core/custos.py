@@ -1,3 +1,4 @@
+from sincro.dados.alteracoes import hidro, rede
 from math import isfinite
 from datetime import timedelta
 
@@ -14,26 +15,40 @@ def create_future_cost_constraint(model, sist):
 
         return 0.0036 * pyo.quicksum(
             m.qd[origem, ultima_hora - timedelta(hours=h)]
-            for origem in m.uhe_mont[uhe]
+            for origem in rede(m,"uhe_mont",uhe,ultima_hora)
             for h in range(int(m.tviag[origem, uhe]))
         )
 
     def volume_equivalente(uhe, coef):
 
-        if model.volmax[uhe] == model.volmin[uhe]:
+        if maximos[uhe] == minimos[uhe]:
             return model.v_fcf[uhe]
 
         if considerar_transito and coef <= 0:
-            return model.v_fcf[uhe] - model.volmin[uhe]
+            return model.v_fcf[uhe] - minimos[uhe]
 
-        return model.v[uhe, ultima_hora] - model.volmin[uhe]
+        return model.v[uhe, ultima_hora] - minimos[uhe]
 
    
     
     # Variaveis, conjuntos de acoplamento e opções.
+    
+    cortes = sist.get("cortes")
 
+    if (
+        not isinstance(cortes, dict)
+        or not cortes.get("uhe")
+        or not cortes.get("cuts")
+    ):
+        raise ValueError(
+            "FCF habilitada, mas o arquivo "
+            "cortes_decomp.yaml está vazio ou incompleto."
+        )
+    
     usinas = sist["cortes"]["uhe"]
     ultima_hora = model.T.last()
+    minimos = {u: hidro(model, "VOLMIN", u, ultima_hora, model.volmin[u]) for u in usinas}
+    maximos = {u: hidro(model, "VOLMAX", u, ultima_hora, model.volmax[u]) for u in usinas}
     considerar_transito = sist["config"].get("HABILITA_FCF_ABATIMENTO_VIAGEM", False)
     ajustar_coef = sist["config"].get("HABILITA_FCF_AJUSTE_COEF", False)
 
@@ -42,14 +57,14 @@ def create_future_cost_constraint(model, sist):
         rule=volume_transito
     )
     
-    reservatorios = { uhe for uhe in usinas if model.volmax[uhe] > model.volmin[uhe] }
+    reservatorios = { uhe for uhe in usinas if maximos[uhe] > minimos[uhe] }
 
-    fio_dagua = { uhe for uhe in usinas if model.volmax[uhe] == model.volmin[uhe]}
+    fio_dagua = { uhe for uhe in usinas if maximos[uhe] == minimos[uhe]}
 
     fio_dagua_transito = { uhe for uhe in fio_dagua
         if considerar_transito and any(
             model.tviag[origem, uhe] > 0
-            for origem in model.uhe_mont[uhe]
+            for origem in rede(model,"uhe_mont",uhe,ultima_hora)
         )
     }
 
@@ -60,7 +75,7 @@ def create_future_cost_constraint(model, sist):
             domain=pyo.NonNegativeReals,
             bounds=lambda m, uhe: (
                 0,
-                m.volmax[uhe] if uhe in reservatorios else None
+                maximos[uhe] if uhe in reservatorios else None
             )
         )
 
@@ -133,7 +148,7 @@ def create_future_cost_constraint(model, sist):
 def create_objective(model, penalidades):
    
     m = model
-    m.ct = pyo.Expression(expr=sum(m.gt[i, t] * m.cvu[i] for i in m.ute for t in m.T))
+    m.ct = pyo.Expression(expr=sum(m.gt[i, t] * m.cvu[i, t] for i in m.ute for t in m.T))
     m.cdef = pyo.Expression(expr=penalidades["DEFICIT"] * sum(m.df[s, t] for s in m.real for t in m.T))
     m.pen_vert = pyo.Expression(expr=penalidades["VERTIMENTO"] * sum(m.s[i, t] for i in m.uhe for t in m.T))
     m.pen_turb = pyo.Expression(expr=penalidades.get("TURBINAMENTO", 0) * pyo.quicksum(m.u.values()))

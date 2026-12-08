@@ -1,3 +1,4 @@
+from sincro.dados.alteracoes import hidro
 from datetime import timedelta
 import pyomo.environ as pyo
 
@@ -42,8 +43,8 @@ def cota_canal(curva, vazao, nivel_jusante):
     return corrigir_afogamento(livre, nivel_jusante, curva["afogamento_explicito"])
 
 
-def nivel_montante(m, u, volume):
-    return sum(coef * volume**grau for grau, coef in enumerate(m.pcv[u]))
+def nivel_montante(m, u, volume, t=None):
+    return sum(hidro(m,f"PCV{grau}",u,t,coef) * volume**grau for grau, coef in enumerate(m.pcv[u]))
 
 
 def volume_medio(m, u, t):
@@ -52,15 +53,15 @@ def volume_medio(m, u, t):
     return (anterior + m.v[u, t].value) / 2
 
 def nivel_reservatorio_jusante(m, u, t):
-    destino = m.destino_jus[u]
+    destino = hidro(m,"JUSANTE",u,t,m.destino_jus[u])
     if destino in m.uhe:
         vol = m.volmin[destino] + m.v_util[destino] if t is None else volume_medio(m, destino, t)
-        return nivel_montante(m, destino, vol)
+        return nivel_montante(m, destino, vol,t)
     return None
 
 def cota_operativa(m, u, t=None):
     if u not in m.curvas_jus:
-        return m.jusmed[u]
+        return hidro(m,"CFUGAMED",u,t,m.jusmed[u])
     nivel = nivel_reservatorio_jusante(m, u, t)
     q = m.vazao_ref_jus[u] if t is None else vazao_canal(m, u, t)
     return cota_canal(m.curvas_jus[u], q, nivel)
@@ -70,7 +71,7 @@ def diagnostico_canal(m, u, t):
     nivel = nivel_reservatorio_jusante(m, u, t)
     curva = m.curvas_jus.get(u)
     habilitado = bool(curva and curva["afogamento_explicito"])
-    livre = cota_interpolada(curva, q, nivel) if curva else m.jusmed[u]
+    livre = cota_interpolada(curva, q, nivel) if curva else hidro(m,"CFUGAMED",u,t,m.jusmed[u])
     efetiva = corrigir_afogamento(livre, nivel, habilitado)
     return {"q_canal_m3s": q, "hjus_operativa_m": efetiva, "hjus_referencia_m": m.hjus_ref[u],
             "curva_jusante": curva is not None, "afogamento_habilitado": habilitado,
@@ -80,7 +81,7 @@ def diagnostico_canal(m, u, t):
 def vazao_canal(m, u, t):
     if u in getattr(m, "uhe_fpha", ()):
         return pyo.value(m.fator_q_fpha[u] * m.u[u, t] + m.qlat_fpha[u, t])
-    return pyo.value(m.u[u, t]) + (m.s[u, t].value if m.vert_cfuga[u] else 0)
+    return pyo.value(m.u[u, t]) + (m.s[u, t].value if hidro(m,"VERT_CFUGA",u,t,m.vert_cfuga[u]) else 0)
 
 def preparar_jusante(m, sist):
     dados = sist["poli_jusante"]

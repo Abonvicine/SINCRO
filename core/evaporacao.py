@@ -23,9 +23,7 @@ def criar_evaporacao(m, sist):
 
     # Linearização da área dos reservatórios.
 
-    for uhe in ativas:
-
-        cadastro = sist["uhe"][uhe]
+    def geometria(uhe, cadastro):
 
         for campo in (
             f"{prefixo}{i}"
@@ -62,8 +60,8 @@ def criar_evaporacao(m, sist):
 
         area = max(0.0, area)
 
-        vmin = m.volmin[uhe]
-        vmax = m.volmax[uhe]
+        vmin = cadastro.get("VOLMIN", m.volmin[uhe])
+        vmax = cadastro.get("VOLMAX", m.volmax[uhe])
 
         if inicial > vmin:
             inclinacao = min(
@@ -77,15 +75,19 @@ def criar_evaporacao(m, sist):
                 -area / (vmax - inicial)
             )
 
-        area_ref[uhe] = float(area)
-        derivada_area[uhe] = float(inclinacao)
 
         extremos = [
             area + inclinacao * (v - inicial)
             for v in (vmin, vmax, inicial)
         ]
 
-        limites[uhe] = min(extremos), max(extremos)
+        return float(area), float(inclinacao), (min(extremos), max(extremos))
+
+    geometrias = {}
+    for uhe in ativas:
+        area_ref[uhe], derivada_area[uhe], limites[uhe] = geometria(uhe, sist["uhe"][uhe])
+        for cad in getattr(sist["uhe"], "vigencias", {}).get(uhe, ((), ()))[1]:
+            geometrias[id(cad)] = geometria(uhe, cad)
 
     # Parâmetros da área linearizada.
 
@@ -155,6 +157,10 @@ def criar_evaporacao(m, sist):
 
         media = (anterior + m.v[uhe, t]) / 2
 
+        if uhe in getattr(m,"vigencias_uhe",{}):
+            area, derivada, _ = geometrias[id(m.cadastro_uhe.em(uhe,t))]
+            return area + derivada * (media - inicial)
+
         return (
             m.area_evap_ref[uhe]
             + m.darea_evap_dv[uhe] * (media - inicial)
@@ -165,6 +171,9 @@ def criar_evaporacao(m, sist):
     def vazao_evaporada(m, uhe, t):
 
         fator = fatores.get((uhe, t.year, t.month), 0.0)
+
+        if uhe in getattr(m,"vigencias_uhe",{}) and uhe in ativas:
+            fator = m.cadastro_uhe.em(uhe,t)[f"EVAPM{t.month}"] / (3.6 * 24 * monthrange(t.year,t.month)[1])
 
         return fator * area_linear(m, uhe, t) if fator else 0.0
 

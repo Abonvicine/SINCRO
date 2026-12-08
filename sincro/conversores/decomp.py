@@ -14,6 +14,7 @@ import pandas as pd
 import yaml
 
 from sincro import DECK_PADRAO
+from sincro.dados.alteracoes import COLUNAS
 from sincro.terminal import mensagem
 
 HORA = timedelta(hours=1)
@@ -51,6 +52,17 @@ def grade(arquivo, inicio, semanas):
 
 def planilha(arquivo, aba, colunas, linhas):
     pd.DataFrame(linhas, columns=colunas).to_excel(arquivo, sheet_name=aba, index=False, engine="openpyxl")
+
+
+def planilha_alteracoes(arquivo, linhas):
+    tabela = pd.DataFrame(linhas, columns=COLUNAS)
+    with pd.ExcelWriter(arquivo, engine="openpyxl") as writer:
+        tabela.to_excel(writer, sheet_name="ALTERACOES", index=False)
+        folha = writer.sheets["ALTERACOES"]
+        folha.freeze_panes = "A2"
+        folha.auto_filter.ref = folha.dimensions
+        for coluna, largura in zip("ABCDE", (10, 18, 22, 22, 20)):
+            folha.column_dimensions[coluna].width = largura
 
 
 def salvar_yaml(arquivo, dados):
@@ -109,7 +121,19 @@ class Caso:
                  for t,e,p in self.horas]
         self.linhas[arquivo].extend(intervalos(cod, self.horas, pares, False))
 
+    def alteracoes_hidro(self, base, estados):
+        for cod, original in base.items():
+            campos = {k for usinas in estados.values() for k,v in usinas[cod].items() if original.get(k) != v}
+            for campo in sorted(campos):
+                por_estagio = {e: usinas[cod].get(campo) for e,usinas in estados.items()}
+                pares = [(por_estagio[e],) if por_estagio[e] != original.get(campo) else None
+                         for _,e,_ in self.horas]
+                for c,a,b,v in intervalos(cod, self.horas, pares, False):
+                    self.linhas["alterar_hidro"].append([c,campo,a,b,v])
+
     def salvar(self):
+        for nome in ("alterar_hidro", "alterar_term"):
+            planilha_alteracoes(self.entradas / (nome + ".xlsx"), self.linhas[nome])
         for nome in ("restricoes_eletricas", "restricoes_hidraulicas"):
             planilha(self.entradas / (nome+".xlsx"), "LIM", LIMITES, self.linhas[nome])
         for nome in ("demanda","renovaveis","param_eletricos"):
@@ -218,20 +242,41 @@ def especiais(caso, pasta, nomes):
         caso.restricao("restricoes_eletricas",f"ESPECIAL_{c}",expr,vs)
 
 
-def termicas(caso, dad):
+def termicas(caso, dad, gnl=None):
     estados = []
-    for r in dad.ct(df=True).query("estagio == 1").itertuples():
-        cod = int(r.codigo_usina)
-        faixas = [(getattr(r,f"inflexibilidade_{p}"),getattr(r,f"disponibilidade_{p}")) for p in (1,2,3)]
-        custos = {getattr(r,f"cvu_{p}") for p in (1,2,3)}
-        if len(custos)!=1:
-            raise ValueError(f"CT {cod}: CVU distinto entre patamares requer custo horário")
-        caso.cad["cadastro_ute"][cod] = dict(NOME=r.nome_usina,SUB=int(r.codigo_submercado),
-            POT=max(b for a,b in faixas),FCMAX=100,CVU=custos.pop(),TEIF=0,IP=0)
-        estados.append((cod,r.nome_usina,99999,0,min(a for a,b in faixas)))
-        if len(set(faixas))>1:
-            caso.restricao("restricoes_eletricas",f"CT_{cod}",f"GERT({cod})",{k:faixas[k[1]-1] for k in caso.chaves})
-    planilha(caso.entradas/"term_init.xlsx","UTE",["COD","NOME","TEMPO","STATUS","GTMIN"],estados)
+
+    tabela = dad.ct(df=True)
+
+    if gnl is not None:
+        tg = gnl.tg(df=True)
+
+        if tg is not None and not tg.empty:
+            tg = tg.rename(columns={"nome": "nome_usina"})
+
+            tabela = pd.concat(
+                [tabela, tg],
+                ignore_index=True
+            )
+
+    caso.cad["cadastro_ute"] = {}
+    if tabela is not None:
+        for cod, grupo in tabela.groupby("codigo_usina"):
+            cod = int(cod)
+            grupo = grupo.sort_values("estagio")
+            if grupo.estagio.duplicated().any():
+                raise ValueError(f"UTE {cod}: estágio CT/TG duplicado")
+            primeira = grupo.iloc[0]
+            caso.cad["cadastro_ute"][cod] = dict(NOME=primeira.nome_usina, SUB=int(primeira.codigo_submercado),
+                POT=0, FCMAX=100, CVU=0, GTMIN=0, TEIF=0, IP=0)
+            estados.append((cod, primeira.nome_usina, 99999, 0))
+            por_estagio = {e: grupo[grupo.estagio <= e] for e,_ in caso.chaves}
+            for campo, coluna in (("GTMIN","inflexibilidade"), ("POT","disponibilidade"), ("CVU","cvu")):
+                valores = {k: float(por_estagio[k[0]].iloc[-1][f"{coluna}_{k[1]}"])
+                           if not por_estagio[k[0]].empty else 0 for k in caso.chaves}
+                for c,a,b,v in intervalos(cod, caso.horas, [(valores[e,p],) for _,e,p in caso.horas], False):
+                    caso.linhas["alterar_term"].append([c,campo,a,b,v])
+
+    planilha(caso.entradas / "term_init.xlsx", "UTE", ["COD", "NOME", "TEMPO", "STATUS"], estados)
 
 
 def rede(caso, linhas):
@@ -249,15 +294,37 @@ def rede(caso, linhas):
         chave=f"{i:02d}>{j:02d}"
         v={k:dados[max(s for s in dados if s<=k[0])][k[1]-1] for k in caso.chaves}
         caso.cad["interc"].setdefault(i,{})[chave]=dict(NOME=chave,LIM=max(v.values()))
-        if len(set(v.values()))>1:
-            caso.restricao("restricoes_eletricas",f"IA_{i}_{j}",f"INT({i},{j})",{k:(None,x) for k,x in v.items()})
+        if len(set(v.values())) > 1:
+            caso.cad["interc"][i][chave]["VIGENCIAS"] = [
+                [a.isoformat(), b.isoformat(), x] for _,a,b,x in
+                intervalos(chave, caso.horas, [(v[e,p],) for _,e,p in caso.horas], False)]
     for cod,sub in subs.items():
         sub["INTERC"]=[j for i,j in ligacoes if i==cod]
     caso.cad["sub"]=subs
 
+def detectar_registro_hidr(arquivo):
+    """Identifica o formato binário do cadastro hidráulico."""
+
+    tamanho = arquivo.stat().st_size
+
+    formatos = {
+        320 * 792: 792,
+        600 * 792: 792,
+        320 * 832: 832,
+        600 * 832: 832,
+    }
+
+    if tamanho not in formatos:
+        raise ValueError(
+            f"{arquivo}: tamanho HIDR não suportado "
+            f"({tamanho} bytes)"
+        )
+
+    return formatos[tamanho]
 
 def cadastro_hidr(arquivo, codigos, registro=832):
     """HIDR de 832 bytes com coeficientes volume-cota e cota-área em float64."""
+    
     import struct
     dados=arquivo.read_bytes()
     if len(dados)%registro or max(codigos)*registro>len(dados):
@@ -283,6 +350,7 @@ def cadastro_hidr(arquivo, codigos, registro=832):
             u.update({f"{campo}{i}":v for i,v in enumerate(ler(pos,fmt),idx)})
         for i in range(1,6):
             u[f"SUB_MAQ{i}"] = (50 if i==1 else 12) if cod==66 else u["SUB"]
+        u["REGUL"] = chr(dados[base + registro - 1]).strip()
         cadastro[cod]=u
     return cadastro
 
@@ -293,7 +361,9 @@ def alteracoes(linhas, cadastro, mes_operativo, semanas):
     mudancas=defaultdict(list)
     campos={"VOLMIN":"VOLMIN","VOLMAX":"VOLMAX","VMDESV":"VOLDESV","VSVERT":"VOLVERT",
             "JUSMED":"CFUGAMED","NUMJUS":"JUSANTE","NUMPOS":"POSTO","JUSENA":"JUSENA","NPOSNW":"NPOSNW",
-            "VAZMIN":"QMIN_HIST","NUMCON":"CONJ_MAQ","DESVIO":"DESVIO"}
+            "VAZMIN":"QMIN_HIST","NUMCON":"CONJ_MAQ","DESVIO":"DESVIO",
+            "PROESP":"PROD_ESP","PERHID":"PERDAS","TIPERH":"TIPO_PERDAS",
+            "VERTJU":"VERT_CFUGA","VTFUGA":"VERT_CFUGA"}
     for l in linhas:
         if not l.startswith("AC "):
             continue
@@ -307,15 +377,17 @@ def alteracoes(linhas, cadastro, mes_operativo, semanas):
             mes,sem,ano=data
             if (int(ano),meses.index(mes)+1)>mes_operativo:
                 continue
-            semana=int(sem)
-        indexados={"COTVOL":"PCV","NUMMAQ":"MAQ","POTEFE":"POTEF",
+            semana=int(sem) if (int(ano),meses.index(mes)+1)==mes_operativo else 1
+        indexados={"COTVOL":"PCV","COTARE":"PAC","NUMMAQ":"MAQ","POTEFE":"POTEF",
                    "COFEVA":"EVAPM","ALTEFE":"HEF","VAZEFE":"QEF"}
         if tipo in indexados:
-            campo=indexados[tipo]+str(int(v[0])-(tipo=="COTVOL"))
-            valor=float(v[1])
+            campo=indexados[tipo]+str(int(v[0])-(tipo in ("COTVOL","COTARE")))
+            valor=float(v[1].replace("D","E"))
         else:
+            if tipo not in campos:
+                raise ValueError(f"UHE {cod}: AC {tipo} sem campo equivalente no cadastro SINCRO")
             campo=campos[tipo]
-            valor=float(v[0])
+            valor=float(v[0].replace("D","E"))
         if tipo in ("NUMMAQ","NUMPOS","NPOSNW","JUSENA","NUMJUS","DESVIO","NUMCON"):
             valor=int(valor)
         mudancas[semana].append((cod,campo,valor))
@@ -329,17 +401,6 @@ def alteracoes(linhas, cadastro, mes_operativo, semanas):
             atual[c][k]=v
         result[e]=atual
     return result
-
-
-def produtividade(u,volume,media=False):
-    minimo=u["VOLMIN"]
-    def potencia(i):
-        if media and volume!=minimo:
-            return sum(volume**j*minimo**(i-j) for j in range(i+1))/(i+1)
-        return volume**i
-    queda=sum(u[f"PCV{i}"]*potencia(i) for i in range(5))-u["CFUGAMED"]
-    liquida=queda*(1-u["PERDAS"]/100) if u["TIPO_PERDAS"]==1 else queda-u["PERDAS"]
-    return max(0,u["PROD_ESP"]*liquida)
 
 
 def hidraulicas(caso,dad,estados,bombas):
@@ -386,37 +447,6 @@ def hidraulicas(caso,dad,estados,bombas):
                 caso.restricao(arquivo,cod,expr,v,finais=cab=="hv")
 
 
-def energia_armazenada(caso,dad,estados,rees):
-    he=dad.he(df=True)
-    if he is None:return
-    cm=dad.cm(df=True)
-    for r in he.itertuples():
-        e=int(r.estagio)
-        if e not in estados:continue
-        if r.tipo_limite!=2 or r.forma_calculo_produtibilidades!=0:
-            raise ValueError(f"HE {r.codigo_restricao}: modalidade não suportada")
-        usinas=estados[e]
-        @lru_cache(None)
-        def acumulada(c):
-            u=usinas[c]
-            prod=produtividade(u,u["VOLMAX"],media=True) if sum(u[f"MAQ{i}"] for i in range(1,6)) else 0
-            j=u.get("JUSENA",u["JUSANTE"])
-            return prod+(acumulada(j) if j in usinas else 0)
-        termos=[]
-        capacidade=0
-        for g in cm[cm.codigo_restricao==r.codigo_restricao].itertuples():
-            for c,u in usinas.items():
-                if rees[c]!=g.codigo_ree or u["VOLMAX"]<=u["VOLMIN"]:continue
-                # MWmês por hm³, usando o mês de referência de 730 horas.
-                peso=g.coeficiente*acumulada(c)/(730*0.0036)
-                if peso:
-                    capacidade+=peso*(u["VOLMAX"]-u["VOLMIN"])
-                    termos.append(f"{peso} * (VARM({c}) - {u['VOLMIN']})")
-        if termos:
-            caso.restricao("restricoes_hidraulicas",f"HE_{r.codigo_restricao}_{e}"," + ".join(termos),
-                {k:(capacidade*r.limite/100,None) for k in caso.chaves if k[0]==e},True,r.valor_penalidade)
-
-
 def agua(caso,dad,pasta,linhas,previsoes,mes_operativo,*,arquivo_hidr=None,registro=832,
          uh_selecionadas=None, converter_afluencias=True):
     from struct import unpack_from
@@ -432,8 +462,7 @@ def agua(caso,dad,pasta,linhas,previsoes,mes_operativo,*,arquivo_hidr=None,regis
     semanas=max(e for e,p in caso.chaves)
     inicio=caso.horas[0][0]
     estados=alteracoes(linhas,base,mes_operativo,semanas)
-    rees=dict(zip(codigos,map(int,uh.codigo_ree)))
-    for usinas in estados.values():
+    for usinas in [base, *estados.values()]:
         for u in usinas.values():
             j=u["JUSANTE"]
             visitados=set()
@@ -444,6 +473,7 @@ def agua(caso,dad,pasta,linhas,previsoes,mes_operativo,*,arquivo_hidr=None,regis
                     raise ValueError(f"{arquivo}: jusante {j} fora do cadastro")
                 j=unpack_from("<i",binario,(j-1)*registro+32)[0]
             u["JUSANTE"]=j
+    caso.alteracoes_hidro(base, estados)
     hidro_init=[]
     vazoes=[]
     usos=[]
@@ -452,19 +482,7 @@ def agua(caso,dad,pasta,linhas,previsoes,mes_operativo,*,arquivo_hidr=None,regis
         c=int(r.codigo_usina)
         u=dict(estados[1][c])
         percentual=0.0 if pd.isna(r.volume_inicial) else float(r.volume_inicial)
-        volume=u["VOLMIN"]+percentual/100*(u["VOLMAX"]-u["VOLMIN"])
-        faixas={e:(us[c]["VOLMIN"],us[c]["VOLMAX"]) for e,us in estados.items()}
-        if len(set(faixas.values()))>1:
-            u["VOLMIN"]=min(a for a,b in faixas.values())
-            u["VOLMAX"]=max(b for a,b in faixas.values())
-            percentual=100*(volume-u["VOLMIN"])/(u["VOLMAX"]-u["VOLMIN"])
-            caso.restricao("restricoes_hidraulicas",f"AC_VOLUME_{c}",f"VARM({c})",{k:faixas[k[0]] for k in caso.chaves})
-        prod={e:produtividade(us[c],volume) for e,us in estados.items()}
-        if len(set(prod.values()))>1:
-            u["PROD_CONST_VIGENCIAS"]=[[(inicio+timedelta(weeks=e-1)).isoformat(),v] for e,v in prod.items()]
-        if "QDESMAX" in u:
-            caso.restricao("restricoes_hidraulicas",f"AC_DESVIO_{c}",f"QDES({c})",{k:(None,u["QDESMAX"]) for k in caso.chaves})
-        caso.cad["cadastro_uhe"][c]=u
+        caso.cad["cadastro_uhe"][c] = base[c]
         if pd.notna(r.limite_superior_vertimento):
             caso.restricao("restricoes_hidraulicas",f"UH_VERT_{c}",f"QVER({c})",
                            {k:(None,float(r.limite_superior_vertimento)) for k in caso.chaves})
@@ -493,7 +511,8 @@ def agua(caso,dad,pasta,linhas,previsoes,mes_operativo,*,arquivo_hidr=None,regis
     for r in dad.vi(df=True).itertuples():
         c=int(r.codigo_usina)
         dur=int(r.duracao)
-        caso.cad["tviag"][f"{c}>{estados[1][c]['JUSANTE']}"]=dur
+        for usinas in estados.values():
+            caso.cad["tviag"][f"{c}>{usinas[c]['JUSANTE']}"] = dur
         for h in range(1,dur+1):
             hist.append([c,inicio-h*HORA,inicio-h*HORA,getattr(r,f"vazao_{1+(h-1)//168}")])
     planilha(caso.entradas/"defluencias.xlsx","HIST",["COD","DATA_I","DATA_F","VAZ_DFL"],hist)
@@ -516,12 +535,11 @@ def agua(caso,dad,pasta,linhas,previsoes,mes_operativo,*,arquivo_hidr=None,regis
             caso.cad["bomb"][int(de)]=dict(NOME=" ".join(rest[:-5]),SUB=int(sub),JUSANTE=int(para),
                                             QMIN=float(qmin),QMAX=float(qmax),CONS=float(cons))
     hidraulicas(caso,dad,estados,bombas)
-    energia_armazenada(caso,dad,estados,rees)
 
 
 def converter(pasta, discretizacao, destino, *, arquivo_hidr=None, registro=832, linhas_ac=None,
               uh_selecionadas=None, etapas_dessem=frozenset(), agrupar=True):
-    from idecomp.decomp import Dadger, Vazoes
+    from idecomp.decomp import Dadger, Vazoes, Dadgnl
     pasta, destino=Path(pasta),Path(destino)
     if destino.exists():
         raise ValueError(f"Destino já existe: {destino}")
@@ -549,7 +567,15 @@ def converter(pasta, discretizacao, destino, *, arquivo_hidr=None, registro=832,
         else:
             caso.cad["sub"]=yaml.safe_load((DECK_PADRAO/"sistema/sub.yaml").read_text("utf8"))
         if "termicas" not in etapas_dessem:
-            termicas(caso,dad)
+            arquivo_gnl = pasta / f"dadgnl{arquivo.suffix}"
+
+            gnl = (
+                Dadgnl.read(str(arquivo_gnl))
+                if arquivo_gnl.exists()
+                else None
+            )
+
+            termicas(caso, dad, gnl)
         nomes = {}
         if not {"demanda","renovaveis","restricoes_eletricas_e_parametros"} <= etapas_dessem:
             nomes = mercado(caso,dad,pasta)
@@ -566,7 +592,7 @@ def converter(pasta, discretizacao, destino, *, arquivo_hidr=None, registro=832,
         config=json.loads((DECK_PADRAO/"config.json").read_text("utf8"))
         config.update(NOME_ESTUDO=pasta.name,PER_INI=inicio.strftime("%d/%m/%Y %H:%M"),
                       PER_FIM=horas[-1][0].strftime("%d/%m/%Y %H:%M"),PROD_HIDR="CONSTANTE",
-                      HABILITA_MOD_HIDRO=False,HABILITA_SAE=False,HABILITA_FCF=False,LIMITAR_POTENCIA_NOMINAL_UHE=True,
+                      HABILITA_MOD_HIDRO=True,HABILITA_SAE=False,HABILITA_FCF=False,LIMITAR_POTENCIA_NOMINAL_UHE=True,
                       HABILITA_POLI_JUSANTE=False,HABILITA_ENGOLIMENTO_MAXIMO=False,
                       ENGOLIMENTO_POR_CORTES_FPHA=False,HABILITA_AFOGAMENTO_EXPLICITO=False)
         (novo/"config.json").write_text(json.dumps(config,ensure_ascii=False,indent=2),encoding="utf8")

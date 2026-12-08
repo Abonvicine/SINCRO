@@ -1,5 +1,9 @@
 """Entradas da FPHA a partir dos arquivos indicados pelo deck DESSEM."""
+
 from collections import defaultdict
+from datetime import datetime
+
+from sincro.dados.alteracoes import Cadastro, estados
 from struct import iter_unpack
 
 from sincro.conversores import decomp, fontes_dessem
@@ -48,11 +52,11 @@ def converter(ds, caso, config):
         raise ValueError("FPHA: falta a entrada MLT em dessem.arq")
     mlt = ler_mlt(ds.arquivo("MLT"))
     cadastro = fontes_dessem.cadastro(caso,"cadastro_uhe")
-    hidr = ds.arquivo("CADUSIH").read_bytes()
+    periodo = [datetime.strptime(config[k], "%d/%m/%Y %H:%M") for k in ("PER_INI","PER_FIM")]
+    cadastro = Cadastro(cadastro, caso/"entradas/alterar_hidro.xlsx", *periodo)
     grade, influencias = {}, {}
     for u, dados in cadastro.items():
-        dados["REGUL"] = chr(hidr[u*792-1]).strip()
-        if any(dados[f"MAQ{i}"]>0 for i in range(1,6)):
+        if any(cad[f"MAQ{i}"] > 0 for cad in estados(cadastro,u) for i in range(1,6)):
             grade[u] = {"nv":5 if dados["VOLMAX"]>dados["VOLMIN"] else 1,"nq":5}
     fp = ds.dad.fp(df=True)
     if fp is not None:
@@ -82,7 +86,6 @@ def converter(ds, caso, config):
                         d.setdefault(nome,{})[int(val[0])] = float(val[1])
                     else:
                         raise ValueError(f"Registro de influência lateral não suportado: {registro}")
-    fontes_dessem.salvar(caso,"cadastro_uhe",cadastro)
     fontes_dessem.salvar(caso,"mlt",{"mlt":mlt})
     fontes_dessem.salvar(caso,"dados_fpha",dict(grade=grade,influencias=influencias))
     config["PROD_HIDR"] = "FPHA"

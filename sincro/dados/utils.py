@@ -1,16 +1,3 @@
-import pandas as pd
-
-from sincro import DECK_PADRAO
-
-
-def apply_modifs(uhe_dict,modifs,save_file = False, filepath=DECK_PADRAO / "saidas" / "uhe_modif.xlsx"):
-    for m in modifs:
-        uhe_dict[m["COD"]][m["PARAM"]] = m["VALOR"]
-    if save_file:
-        df = pd.DataFrame(uhe_dict,)
-        df.to_excel(filepath, sheet_name="UHE")
-    return uhe_dict
-
 def draw_upstreams(uhe_dict, usinas_simuladas, filepath, *, montantes=None):
     """Escreve um caminho por cabeceira, na ordem de escoamento."""
     simuladas = set(usinas_simuladas)
@@ -37,8 +24,9 @@ def draw_upstreams(uhe_dict, usinas_simuladas, filepath, *, montantes=None):
     # Um ciclo isolado pode não ter cabeceira de onde iniciar o percurso.
     if simuladas - representadas:
         raise ValueError(f"UHEs sem caminho a partir de uma cabeceira: {sorted(simuladas - representadas)}")
-    with open(filepath, "w", encoding="utf-8") as arquivo:
-        arquivo.writelines(caminhos)
+    if filepath is not None:
+        with open(filepath, "w", encoding="utf-8") as arquivo:
+            arquivo.writelines(caminhos)
 
 
 def upstream(uhe_dict, usinas_simuladas):

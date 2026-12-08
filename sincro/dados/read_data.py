@@ -9,6 +9,7 @@ import pandas as pd
 import pyomo.environ as pyo
 
 from sincro import DECK_PADRAO
+from sincro.dados.alteracoes import Cadastro, hidro
 from sincro.dados import utils
 from core.jusante import diagnostico_canal
 from core.fpha import diagnostico_fpha
@@ -97,10 +98,6 @@ def ler_cadastro(datafile):
     if Path(datafile).suffix.lower() == ".yaml":
         return parse_yaml(datafile)
     return pd.read_excel(datafile, index_col=0).to_dict("index")
-
-
-def modif(datafile):
-    return pd.read_excel(datafile).to_dict("records")
 
 
 def abas_renovaveis(sub):
@@ -227,7 +224,7 @@ def report(m,config, outpath=DECK_PADRAO / "saidas"):
         numerador = 0.0
         denominador = 0.0
 
-        cortes = m.cortes_fpha[str(uhe)]["planos"]
+        cortes = m.cortes_fpha[getattr(m,"chaves_fpha",{}).get((uhe,t),str(uhe))]["planos"]
         escalas = getattr(m, "escalas_duais_fpha", {})
 
         for k, (_, _, cq, _) in enumerate(cortes):
@@ -296,10 +293,10 @@ def report(m,config, outpath=DECK_PADRAO / "saidas"):
     def oportunidade_agua(uhe, t):
 
         origem = valor_agua(uhe, t)
-        destino = jusantes.get(uhe)
+        destino = hidro(m,"JUSANTE",uhe,t,jusantes.get(uhe))
         jusante = 0.0
 
-        if destino is not None:
+        if destino in m.uhe:
 
             chegada = t + timedelta(hours=m.tviag[uhe, destino])
 
@@ -316,22 +313,26 @@ def report(m,config, outpath=DECK_PADRAO / "saidas"):
     for i in m.uhe:
         mercados = mercados_uhe.get(i, set())
         for t in m.T:
+            if i in getattr(m,"vigencias_uhe",{}):
+                cad = m.cadastro_uhe.em(i,t)
+                mercados = {cad[f"SUB_MAQ{g}"] for g in m.len_vec if cad[f"MAQ{g}"] and cad[f"SUB_MAQ{g}"] > 0}
             agua = ajustes.get(("hydro_bal", (i, t)), 0) / 0.0036
             fpha = diagnostico_fpha(m, i, t) if i in getattr(m, "uhe_fpha", ()) else {}
             oferta = {}
             if hasattr(m, "prod_const"):
-                rho = fpha["produtibilidade_mw_por_m3s"] if fpha else pyo.value(m.prod_const[i])
+                rho = (fpha["produtibilidade_mw_por_m3s"] if fpha else pyo.value(m.prod_const_horaria[i, t]))
                 capacidade = 0.0
                 for g in m.len_vec:
-                    if m.maq[i,g]:
-                        qmax = limite_aplicado(m, (i,g,t)) if hasattr(m,"qmax_maq") else m.qef[i,g]
+                    quantidade = hidro(m,f"MAQ{g}",i,t,m.maq[i,g])
+                    if quantidade:
+                        qmax = limite_aplicado(m, (i,g,t)) if hasattr(m,"qmax_maq") else hidro(m,f"QEF{g}",i,t,m.qef[i,g])
                         if hasattr(m, "potencia_efetiva_maq") and (i,g) in m.grupos_fpha:
-                            cap_grupo = m.maq[i,g] * m.potencia_efetiva_maq[i,g]
+                            cap_grupo = quantidade * m.potencia_efetiva_maq[i,g,t]
                         else:
-                            cap_grupo = m.maq[i,g] * min(m.potef[i,g], rho * max(0, qmax))
+                            cap_grupo = quantidade * min(hidro(m,f"POTEF{g}",i,t,m.potef[i,g]), rho * max(0, qmax))
                         capacidade += cap_grupo
-                        if len(mercados) > 1 and (i, g) in mercado_grupo:
-                            sub = mercado_grupo[i, g]
+                        if len(mercados) > 1:
+                            sub = hidro(m,f"SUB_MAQ{g}",i,t,mercado_grupo.get((i,g)))
                             for campo, mw in ((f"capacidade_sub_{sub}", cap_grupo),
                                               (f"geracao_sub_{sub}", pyo.value(m.gh_maq[i,g,t]))):
                                 oferta[campo] = oferta.get(campo, 0) + mw
@@ -360,7 +361,7 @@ def report(m,config, outpath=DECK_PADRAO / "saidas"):
                 **({"vert_turbina_m3s": sum(pyo.value(m.vert_turbina[i,g,t]) for g in m.len_vec
                                              if (i,g) in m.grupos_fpha)} if hasattr(m, "vert_turbina") else {}),
                 **(diagnostico_canal(m, i, t) if hasattr(m, "curvas_jus") else {}),
-                **({"qmax_eng": sum(m.maq[i, g] * limite_aplicado(m, (i, g, t))
+                **({"qmax_eng": sum(hidro(m,f"MAQ{g}",i,t,m.maq[i,g]) * limite_aplicado(m, (i, g, t))
                                      for g in m.len_vec if (i, g) in m.grupos_eng)}
                    if hasattr(m, "qmax_maq") else {}),
                 "qvert": pyo.value(m.s[i,t]),
@@ -388,12 +389,13 @@ def report(m,config, outpath=DECK_PADRAO / "saidas"):
         for t in m.T:
             term_rows.append({
                 "ute": i,
-                "submercado": mercado_ute.get(i),
+                "submercado": next((s for s,us in m.redes_horarias[t]["ute_sub"].items() if i in us),None)
+                    if t in getattr(m,"redes_horarias",{}) else mercado_ute.get(i),
                 "hora": t,
-                "cvu": pyo.value(m.cvu[i]),
-                "inflexibilidade": pyo.value(m.inflex_term[i]),
+                "cvu": pyo.value(m.cvu[i, t]),
+                "inflexibilidade": pyo.value(m.inflex_term[i, t]),
                 "geracao": pyo.value(m.gt[i,t]),
-                "disponibilidade": pyo.value(m.disp_term[i])
+                "disponibilidade": pyo.value(m.disp_term[i, t])
             })
 
     df_term = pd.DataFrame(term_rows)
@@ -440,9 +442,9 @@ def report(m,config, outpath=DECK_PADRAO / "saidas"):
                 "uhe": i,
                 "hora": t,
                 "volume": pyo.value(m.v[i, t]),
-                "volume_util": pyo.value(m.v[i, t] - m.volmin[i]),
-                "volume_minimo": pyo.value(m.volmin[i]),
-                "volume_maximo": pyo.value(m.volmax[i]),
+                "volume_util": pyo.value(m.v[i, t] - hidro(m,"VOLMIN",i,t,m.volmin[i])),
+                "volume_minimo": pyo.value(hidro(m,"VOLMIN",i,t,m.volmin[i])),
+                "volume_maximo": pyo.value(hidro(m,"VOLMAX",i,t,m.volmax[i])),
                 "dual_balanco": dual,
                 "valor_agua": valor_agua(i, t),
                 "custo_oportunidade": oportunidade_agua(i, t),
@@ -477,15 +479,15 @@ def report(m,config, outpath=DECK_PADRAO / "saidas"):
         )
 
         volume_meta = (
-            pyo.value(m.v_meta[i] + m.volmin[i])
+            pyo.value(m.hydro_target[i].lower)
             if hasattr(m, "hydro_target") else None
         )
 
         terminal_rows.append({
             "uhe": i,
             "volume_final": volume_final,
-            "volume_minimo": pyo.value(m.volmin[i]),
-            "volume_maximo": pyo.value(m.volmax[i]),
+            "volume_minimo": pyo.value(hidro(m,"VOLMIN",i,ultima_hora,m.volmin[i])),
+            "volume_maximo": pyo.value(hidro(m,"VOLMAX",i,ultima_hora,m.volmax[i])),
             "volume_transito": volume_transito,
             "volume_fcf": volume_fcf,
             "volume_meta": volume_meta,
@@ -669,10 +671,11 @@ def ler_penalidades(caminho):
     return valores
 
 
-def carregar_sistema(pasta, config, saidas=None):
+def carregar_sistema(pasta, config, saidas=None, *, gravar_saidas=True):
     """Reúne os dados do estudo e identifica as ligações entre usinas simuladas."""
     saidas = pasta / "saidas" if saidas is None else saidas
-    saidas.mkdir(parents=True, exist_ok=True)
+    if gravar_saidas:
+        saidas.mkdir(parents=True, exist_ok=True)
     entradas = pasta / "entradas"
     arquivos_yaml = {
         "sub": "sub", "interc": "interc", "unsi": "unsi",
@@ -712,18 +715,22 @@ def carregar_sistema(pasta, config, saidas=None):
         if habilitada:
             caminho = entradas / f"{arquivos_yaml[chave]}.xlsx"
             sistema[f"{chave}_limites"] = ler_limites(caminho, sistema[chave])
-    cadastro = ler_cadastro(pasta / "sistema" / "cadastro_uhe.yaml")
-    if config["HABILITA_MOD_HIDRO"]:
-        alteracoes = modif(entradas / "modifs.xlsx")
-        cadastro = utils.apply_modifs(cadastro, alteracoes, save_file=True, filepath=saidas / "uhe_modif.xlsx")
+    periodo = tuple(datetime.strptime(config[k], "%d/%m/%Y %H:%M") for k in ("PER_INI", "PER_FIM"))
+    arquivo_hidro = entradas / "alterar_hidro.xlsx" if config.get("HABILITA_MOD_HIDRO", True) else None
+    cadastro = Cadastro(ler_cadastro(pasta / "sistema/cadastro_uhe.yaml"), arquivo_hidro, *periodo)
+    iniciais_term = ute_init(entradas / "term_init.xlsx")
+    base_term = ler_cadastro(pasta / "sistema/cadastro_ute.yaml")
+    for cod, dados in base_term.items():
+        dados.setdefault("GTMIN", iniciais_term.get(cod, {}).get("GTMIN", 0))
+    termicas = Cadastro(base_term, entradas / "alterar_term.xlsx", *periodo)
 
     hidro_init = uhe_init(entradas / "hidro_init.xlsx")
     simuladas = list(hidro_init)
     montantes = utils.upstream(cadastro, simuladas)
-    utils.draw_upstreams(cadastro, simuladas, saidas / "cascatas.txt", montantes=montantes)
-    utils.write_upstream_txt(montantes, saidas / "upstreams.txt")
+    utils.draw_upstreams(cadastro, simuladas, saidas / "cascatas.txt" if gravar_saidas else None, montantes=montantes)
+    if gravar_saidas:
+        utils.write_upstream_txt(montantes, saidas / "upstreams.txt")
 
-    periodo = tuple(datetime.strptime(config[k], "%d/%m/%Y %H:%M") for k in ("PER_INI", "PER_FIM"))
     if config.get("MODO_VALIDACAO"):
         periodo = (periodo[0], min(periodo[1], periodo[0] + timedelta(hours=11)))
     sistema["unsi"], series_unsi = cadastro_renovaveis(sistema["unsi"], sistema["sub"])
@@ -734,8 +741,8 @@ def carregar_sistema(pasta, config, saidas=None):
         "uhe_init": hidro_init,
         "usos_consultivos": (ler_usos_consultivos(entradas / "usos_consultivos.xlsx", hidro_init)
                              if config.get("HABILITA_USOS_CONSULTIVOS", True) else []),
-        "ute": ler_cadastro(pasta / "sistema" / "cadastro_ute.yaml"),
-        "ute_init": ute_init(entradas / "term_init.xlsx"),
+        "ute": termicas,
+        "ute_init": iniciais_term,
         "demanda": demanda(entradas / "demanda.xlsx", sistema["sub"], periodo),
         "renovaveis": unsi(entradas / "renovaveis.xlsx", sistema["sub"], sistema["unsi"], periodo,series=series_unsi),
         "vazoes": vazoes(entradas / "vazoes.xlsx", "VAZ_INCR"),

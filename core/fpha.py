@@ -1,3 +1,4 @@
+from sincro.dados.alteracoes import hidro, vigente
 import hashlib
 import json
 import os
@@ -25,7 +26,7 @@ def preparar_laterais(m, sist):
 
     def lateral(m, u, t):
         d = influencias.get(u, {})
-        ks = d.get("vertimento", int(sist["uhe"][u]["VERT_CFUGA"]))
+        ks = d.get("vertimento", int(vigente(sist["uhe"],u,t)["VERT_CFUGA"]))
         postos = sum(f * m.afl[j, t] for j, f in d.get("incrementais", {}).items())
         vizinhas = sum(f * m.qd[j, t] for j, f in d.get("defluencias", {}).items())
         return ks * m.s[u, t] + postos + vizinhas
@@ -46,12 +47,12 @@ def preparar_laterais(m, sist):
         m.limite_lateral[u] = limite
 
 
-def dados_usina(m, sist, u):
+def dados_usina(m, sist, u, t=None):
     
-    cad = sist["uhe"][u]
+    cad = vigente(sist["uhe"], u, m.T.first() if t is None else t)
     aux = sist["dados_fpha"]
-    grupos = [(m.maq[u, i], m.qef[u, i], m.hef[u, i], m.potef[u, i])
-              for i in m.len_vec if m.maq[u, i]]
+    grupos = [tuple(cad[f"{campo}{i}"] for campo in ("MAQ","QEF","HEF","POTEF"))
+              for i in m.len_vec if cad[f"MAQ{i}"]]
     posto = cad["POSTO"]
     meses = {t.month for t in m.T}
     serie = sist["mlt"].get(posto, [0] * 12)
@@ -67,16 +68,16 @@ def dados_usina(m, sist, u):
     # Adequação da discretização ao cadastro operativo.
     grade = grade.copy()
 
-    if m.volmax[u] == m.volmin[u]:
+    if cad["VOLMAX"] == cad["VOLMIN"]:
         grade["nv"] = 1
     else:
         grade["nv"] = max(2, nv)
     
     curva = getattr(m, "curvas_jus", {}).get(u)
-    return dict(vmin=m.volmin[u], vmax=m.volmax[u], v0=m.volmin[u] + m.v_util[u],
-                pcv=list(m.pcv[u]), jusmed=m.jusmed[u], curva=curva,
+    return dict(vmin=cad["VOLMIN"], vmax=cad["VOLMAX"], v0=m.volmin[u] + m.v_util[u],
+                pcv=[cad[f"PCV{i}"] for i in range(5)], jusmed=cad["CFUGAMED"], curva=curva,
                 nivel_jus=nivel_reservatorio_jusante(m, u, None) if curva else None,
-                perda=m.perdas[u], tipo_perda=m.tipo_perdas[u], rho=m.prod[u],
+                perda=cad["PERDAS"] if sist["config"].get("HABILITA_PERDAS_HIDRAULICAS",True) else 0, tipo_perda=cad["TIPO_PERDAS"], rho=cad["PROD_ESP"],
                 grupos=grupos, expoente=cad["FATOR_ENG"] if sist["config"].get("HABILITA_ENGOLIMENTO_MAXIMO") and not m.engolimento_por_cortes else None, regul=cad["REGUL"],
                 grade=grade, mlt=max(serie[i - 1] for i in meses),
                 fator_q=m.fator_q_fpha[u], lateral_max=m.limite_lateral[u],
@@ -128,6 +129,8 @@ def envoltoria(v, q, gh):
     return planos
 
 def construir(d):
+    if not d["grupos"]:
+        return {"planos":[[0,0,0,0]], "qmax_grade":0, "produtividade_max":0}
     if d.get("corte_efetivo"):
         teto_cadastro = sum(n * potencia_efetiva(d["rho"], q, h, p) for n, q, h, p in d["grupos"])
     nominal = sum(n * q for n, q, _, _ in d["grupos"])
@@ -190,6 +193,8 @@ def construir(d):
                     cortes[i][3] = incl_segura
     # Limite por grupo vincula potência à própria água, inclusive em UHEs em dois subsistemas.
     teto = max(float(produtividade(d, y, x, 0, nivel)) for y in v for x in q) * max(1, alfa)
+    if not d["grupos"]:
+        return {"planos":[[0,0,0,0]], "qmax_grade":0, "produtividade_max":0}
     if d.get("corte_efetivo"):
         cortes.append([teto_cadastro, 0.0, 0.0, 0.0])
     return {"alfa": alfa, "rmse_grade_mw": float(np.sqrt(np.mean((alfa * estimada - exata)**2))),
@@ -203,7 +208,7 @@ def assinatura(obj):
     bruto = json.dumps(obj, ensure_ascii=True, sort_keys=True, allow_nan=False, separators=(",", ":"))
     return hashlib.sha256(bruto.encode()).hexdigest()
 
-def obter_cortes(dados, caminho, reutilizar):
+def obter_cortes(dados, caminho, reutilizar, *, gravar=True):
     versao = 3
     chave = assinatura([versao, dados])
     if reutilizar and caminho.exists():
@@ -215,6 +220,8 @@ def obter_cortes(dados, caminho, reutilizar):
         except (ValueError, KeyError, TypeError):
             pass
     usinas = {u: construir(d) for u, d in dados.items()}
+    if not gravar:
+        return usinas
     cache = {"versao": versao, "entradas_sha256": chave, "cortes_sha256": assinatura(usinas),
              "coeficientes": ["constante_MW", "volume_MW_hm3", "turbinamento_MW_por_m3s", "lateral_MW_por_m3s"],
              "usinas": usinas}
@@ -230,21 +237,34 @@ def obter_cortes(dados, caminho, reutilizar):
 
 def criar_fpha(m, sist):
     m.dados_fph = {str(u): dados_usina(m, sist, u) for u in m.uhe_fpha}
-    cortes = obter_cortes(m.dados_fph, sist["arquivo_fpha"], sist["config"].get("REUTILIZAR_CORTES_FPHA", True))
+    m.chaves_fpha = {}
+    for u in m.uhe_fpha:
+        datas = getattr(m,"vigencias_uhe",{}).get(u, ((), ()))[0]
+        chave = str(u)
+        for t in m.T:
+            if t in datas and t != m.T.first():
+                chave = f"{u}@{t.isoformat()}"
+                m.dados_fph[chave] = dados_usina(m,sist,u,t)
+            if datas:
+                m.chaves_fpha[u,t] = chave
+    cortes = obter_cortes(m.dados_fph, sist["arquivo_fpha"], sist["config"].get("REUTILIZAR_CORTES_FPHA", True),
+                         gravar=sist.get("gravar_cache_fpha", True))
     m.cortes_fpha = cortes
     if m.engolimento_por_cortes:
-        m.potencia_efetiva_maq = pyo.Param(m.grupos_fpha, initialize=lambda m, u, i:
-            potencia_efetiva(m.prod[u], m.qef[u,i], m.hef[u,i], m.potef[u,i]))
+        m.potencia_efetiva_maq = pyo.Param(m.grupos_fpha, m.T, initialize=lambda m,u,i,t:
+            potencia_efetiva(hidro(m,"PROD_ESP",u,t,m.prod[u]), hidro(m,f"QEF{i}",u,t,m.qef[u,i]),
+                             hidro(m,f"HEF{i}",u,t,m.hef[u,i]), hidro(m,f"POTEF{i}",u,t,m.potef[u,i]))
+            if hidro(m,f"MAQ{i}",u,t,m.maq[u,i]) else 0)
         # Epígrafo horário por grupo para não compensar perda de um grupo com geração de outro.
         m.vert_turbina = pyo.Var(m.grupos_fpha, m.T, domain=pyo.NonNegativeReals)
         m.medicao_vert_turbina = pyo.Constraint(m.grupos_fpha, m.T, rule=lambda m, u, i, t:
-            m.vert_turbina[u,i,t] >= m.maq[u,i] * m.q_maq[u,i,t]
-            - (m.qef[u,i] / m.potencia_efetiva_maq[u,i]) * m.geracao_fpha[u,i,t])
+            m.vert_turbina[u,i,t] >= hidro(m,f"MAQ{i}",u,t,m.maq[u,i]) * m.q_maq[u,i,t]
+            - (hidro(m,f"QEF{i}",u,t,m.qef[u,i]) / m.potencia_efetiva_maq[u,i,t]) * m.geracao_fpha[u,i,t] if m.potencia_efetiva_maq[u,i,t] else m.vert_turbina[u,i,t] == 0)
     m.potencia_fpha = pyo.Constraint(m.grupos_fpha, m.T, rule=lambda m, u, i, t:
-        m.geracao_fpha[u, i, t] <= m.maq[u, i] * (
-            m.potencia_efetiva_maq[u,i] if m.engolimento_por_cortes else m.potef[u,i]))
+        m.geracao_fpha[u, i, t] <= hidro(m,f"MAQ{i}",u,t,m.maq[u,i]) * (
+            m.potencia_efetiva_maq[u,i,t] if m.engolimento_por_cortes else hidro(m,f"POTEF{i}",u,t,m.potef[u,i])))
     m.limite_grupo_fpha = pyo.Constraint(m.grupos_fpha, m.T, rule=lambda m, u, i, t:
-        m.geracao_fpha[u, i, t] <= cortes[str(u)]["produtividade_max"] * m.maq[u, i] * m.q_maq[u, i, t])
+        m.geracao_fpha[u, i, t] <= cortes[m.chaves_fpha.get((u,t),str(u))]["produtividade_max"] * hidro(m,f"MAQ{i}",u,t,m.maq[u,i]) * m.q_maq[u, i, t])
 
     def volume(m, u, t):
         anterior = m.v_util[u] + m.volmin[u] if t == m.T.first() else m.v[u, m.T.prev(t)]
@@ -252,22 +272,26 @@ def criar_fpha(m, sist):
     m.volume_medio_fpha = pyo.Expression(m.uhe_fpha, m.T, rule=volume)
 
     def corte(m, u, k, t):
-        c, cv, cq, cl = cortes[str(u)]["planos"][k]
+        planos = cortes[m.chaves_fpha.get((u,t),str(u))]["planos"]
+        if k >= len(planos):
+            return pyo.Constraint.Skip
+        c, cv, cq, cl = planos[k]
         return m.gh[u, t] <= c + cv * m.volume_medio_fpha[u, t] + cq * m.u[u, t] + cl * m.qlat_fpha[u, t]
 
-    faces = [(int(u), k) for u, item in cortes.items() for k in range(len(item["planos"]))]
+    faces = sorted({(int(chave.split("@")[0]), k) for chave,item in cortes.items() for k in range(len(item["planos"]))})
     m.faces_fpha = pyo.Set(dimen=2, initialize=faces)
     m.limites_fpha = pyo.Constraint(m.faces_fpha, m.T, rule=corte)
 
 def diagnostico_fpha(m, u, t):
-    d = m.dados_fph[str(u)]
+    chave = m.chaves_fpha.get((u,t),str(u))
+    d = m.dados_fph[chave]
     lat = pyo.value(m.qlat_fpha[u, t])
     q = pyo.value(m.u[u, t])
     nivel = nivel_reservatorio_jusante(m, u, t) if d["curva"] else None
     vol = volume_medio(m, u, t)
     produtibilidade = float(produtividade(d, vol, q, lat, nivel))
     exata = q * produtibilidade
-    teto = min(c + cv * vol + cq * q + cl * lat for c, cv, cq, cl in m.cortes_fpha[str(u)]["planos"])
+    teto = min(c + cv * vol + cq * q + cl * lat for c, cv, cq, cl in m.cortes_fpha[chave]["planos"])
     return {"qlateral_fpha_m3s": lat, "fph_exata_mw": exata, "fpha_envoltoria_mw": teto,
             "produtibilidade_mw_por_m3s": produtibilidade,
             "desvio_envoltoria_mw": teto - exata,

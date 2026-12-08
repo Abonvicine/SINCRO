@@ -26,6 +26,7 @@ class ArmazenamentoTest(unittest.TestCase):
         criar_sae(m, {3: self.dados})
         m.sub = [1, 2]
         m.flux = m.unsi = m.conj_uhe_bomb = []
+        m.unsi_sub = {1: [], 2: []}
         m.maq_sub = {1: [], 2: []}
         m.ute_sub = {1: [1], 2: [2]}
         m.gt = pyo.Var(m.sub, m.T, domain=pyo.NonNegativeReals)

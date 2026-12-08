@@ -10,10 +10,13 @@ def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="sincro", description="Executa estudos e consulta resultados do SINCRO."
     )
-    comandos = parser.add_subparsers(dest="comando", required=True, metavar="{-run,-converter,-view,-template}")
+    comandos = parser.add_subparsers(dest="comando", required=True, metavar="{-run,-validar,-converter,-view,-template}")
     comandos.add_parser("template", prog="sincro -template", help="Gera deck_modelo.zip no diretório atual")
     run = comandos.add_parser("run", prog="sincro -run", help="Executa um deck SINCRO")
     run.add_argument("deck", type=Path, help="Pasta com config.json, entradas e sistema")
+
+    validar = comandos.add_parser("validar", prog="sincro -validar", help="Verifica a consistência do deck")
+    validar.add_argument("deck", type=Path, help="Pasta com config.json, entradas e sistema")
 
     converter = comandos.add_parser("converter", prog="sincro -converter", help="Converte dados do DESSEM ou DECOMP")
     tipos = converter.add_subparsers(required=True, dest="tipo")
@@ -36,10 +39,13 @@ def main(argv=None):
     view.add_argument("--sem-navegador", action="store_true")
 
     argumentos = list(sys.argv[1:] if argv is None else argv)
-    if argumentos and argumentos[0] in ("-run", "-converter", "-view", "-template"):
+    if argumentos and argumentos[0] in ("-run", "-validar", "-converter", "-view", "-template"):
         argumentos[0] = argumentos[0][1:]
     args = parser.parse_args(argumentos)
     try:
+        if args.comando == "validar":
+            from sincro.validacao import validar
+            return validar(args.deck)
         if args.comando == "template":
             from sincro.template import criar_template
 

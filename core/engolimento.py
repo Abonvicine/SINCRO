@@ -3,6 +3,7 @@
 from math import isfinite
 
 import pyomo.environ as pyo
+from sincro.dados.alteracoes import hidro, estados
 from .diagnostico import arredondar_linha
 
 from .jusante import cota_canal, cota_operativa, nivel_montante, nivel_reservatorio_jusante, vazao_canal
@@ -11,29 +12,38 @@ from .variaveis import queda_liquida
 TOLERANCIA_ENGOLIMENTO = 0.1  # m³/s por UHE e hora
 
 def criar_engolimento(m, cadastro):
-    grupos = [(u, i) for u in m.uhe for i in m.len_vec if m.maq[u, i] > 0]
-    m.grupos_eng = pyo.Set(dimen=2, initialize=grupos)
     m.hef_eng = {}
     m.expoente_eng = {}
+    m.alturas_efetivas = {}
+    grupos = set()
     for u in m.uhe:
-        ativos = [i for i in m.len_vec if (u, i) in m.grupos_eng]
-        if not ativos:
-            continue
-        expoente = cadastro[u].get("FATOR_ENG")
-        if expoente is None or not isfinite(expoente) or expoente <= 0:
-            raise ValueError(f"UHE {u}: FATOR_ENG inválido ({expoente})")
-        for i in ativos:
-            for parametro in (m.hef, m.qef, m.potef):
-                if not isfinite(parametro[u, i]) or parametro[u, i] <= 0:
-                    raise ValueError(f"UHE {u}, grupo {i}: {parametro.name} deve ser positivo")
-        if not isfinite(m.prod[u]) or m.prod[u] <= 0:
-            raise ValueError(f"UHE {u}: PROD_ESP deve ser positivo")
-        unidades = sum(m.maq[u, i] for i in ativos)
-        m.hef_eng[u] = sum(m.maq[u, i] * m.hef[u, i] for i in ativos) / unidades
-        m.expoente_eng[u] = expoente
+        for cad in estados(cadastro,u):
+            ativos = [i for i in m.len_vec if cad.get(f"MAQ{i}",m.maq[u,i]) > 0]
+            if not ativos:
+                continue
+            expoente = cad.get("FATOR_ENG")
+            if expoente is None or not isfinite(expoente) or expoente <= 0:
+                raise ValueError(f"UHE {u}: FATOR_ENG inválido ({expoente})")
+            for i in ativos:
+                for nome,param in (("HEF",m.hef),("QEF",m.qef),("POTEF",m.potef)):
+                    valor = cad.get(f"{nome}{i}",param[u,i])
+                    if not isfinite(valor) or valor <= 0:
+                        raise ValueError(f"UHE {u}, grupo {i}: {nome} deve ser positivo")
+                grupos.add((u,i))
+            if cad.get("PROD_ESP",m.prod[u]) <= 0:
+                raise ValueError(f"UHE {u}: PROD_ESP deve ser positivo")
+            unidades = sum(cad.get(f"MAQ{i}",m.maq[u,i]) for i in ativos)
+            altura = sum(cad.get(f"MAQ{i}",m.maq[u,i]) * cad.get(f"HEF{i}",m.hef[u,i]) for i in ativos) / unidades
+            m.alturas_efetivas[id(cad)] = altura
+            m.hef_eng.setdefault(u,altura)
+            m.expoente_eng.setdefault(u,expoente)
+    m.grupos_eng = pyo.Set(dimen=2, initialize=sorted(grupos))
 
     def inicial(m, u, i, t):
-        return limite_maquina(m, u, i, altura_eng(m, u, m.volmin[u] + m.v_util[u]))
+        volume = m.volmin[u] + m.v_util[u]
+        jusante = m.hjus_ref[u] if u in getattr(m,"curvas_jus",{}) else hidro(m,"CFUGAMED",u,t,m.jusmed[u])
+        altura = max(0, queda_liquida(m,u,nivel_montante(m,u,volume,t)-jusante,t))
+        return limite_maquina(m,u,i,altura,t)
 
     m.qmax_maq = pyo.Param(m.grupos_eng, m.T, mutable=True, initialize=inicial)
     if getattr(m, "grupos_fpha", ()) and hasattr(m, "curvas_jus"):
@@ -47,17 +57,25 @@ def criar_engolimento(m, cadastro):
 
 
 def altura_eng(m, u, volume, t=None):
-    jusante = cota_operativa(m, u, t) if hasattr(m, "curvas_jus") else m.jusmed[u]
-    bruta = nivel_montante(m, u, volume) - jusante
-    return max(0.0, queda_liquida(m, u, bruta))
+    jusante = cota_operativa(m, u, t) if hasattr(m, "curvas_jus") else hidro(m,"CFUGAMED",u,t,m.jusmed[u])
+    bruta = nivel_montante(m, u, volume,t) - jusante
+    return max(0.0, queda_liquida(m, u, bruta,t))
 
 
-def limite_maquina(m, u, i, altura):
-    if altura == 0:
-        return 0.0
-    turbina = m.qef[u, i] * (altura / m.hef_eng[u]) ** m.expoente_eng[u]
-    gerador = m.potef[u, i] / (m.prod[u] * altura)
-    return min(turbina, gerador)
+def capacidades_maquina(m, u, i, altura, t, sem_queda=0):
+    if not altura or not hidro(m,f"MAQ{i}",u,t,m.maq[u,i]):
+        return 0.0, sem_queda
+    hef = m.hef_eng[u]
+    if u in getattr(m,"vigencias_uhe",{}):
+        hef = m.alturas_efetivas[id(m.cadastro_uhe.em(u,t))]
+    expoente = hidro(m,"FATOR_ENG",u,t,m.expoente_eng[u])
+    turbina = hidro(m,f"QEF{i}",u,t,m.qef[u,i]) * (altura / hef) ** expoente
+    gerador = hidro(m,f"POTEF{i}",u,t,m.potef[u,i]) / (hidro(m,"PROD_ESP",u,t,m.prod[u]) * altura)
+    return turbina, gerador
+
+
+def limite_maquina(m, u, i, altura, t=None):
+    return min(capacidades_maquina(m,u,i,altura,t))
 
 
 def limite_aplicado(m, chave):
@@ -81,9 +99,9 @@ def recalcular_limites(m):
             limites = {}
             for i in grupos:
                 chave = (u, i, t)
-                limites[chave] = limite_maquina(m, u, i, altura)
+                limites[chave] = limite_maquina(m, u, i, altura,t)
                 aplicado = limite_aplicado(m, chave)
-                desvio += m.maq[u, i] * abs(limites[chave] - aplicado)
+                desvio += hidro(m,f"MAQ{i}",u,t,m.maq[u,i]) * abs(limites[chave] - aplicado)
             if desvio > TOLERANCIA_ENGOLIMENTO:
                 novos.update(limites)
             desvio_max = max(desvio_max, desvio)
@@ -101,7 +119,7 @@ def atualizar_limites_locais(m, novos):
             anterior = final
             if (u, t) not in pendentes:
                 continue
-            montante = nivel_montante(m, u, volume)
+            montante = nivel_montante(m, u, volume,t)
             q = vazao_canal(m, u, t)
             passo = m.qref_eng.get((u, t), 0) - q
             if abs(passo) < 0.01:
@@ -110,10 +128,10 @@ def atualizar_limites_locais(m, novos):
             nivel = nivel_reservatorio_jusante(m, u, t)
             alturas = []
             for vazao in (q, q + passo):
-                jus = cota_canal(curva, vazao, nivel) if curva else m.jusmed[u]
-                alturas.append(max(0, queda_liquida(m, u, montante - jus)))
-            jus = cota_canal(curva, q, nivel) if curva else m.jusmed[u]
-            alturas.append(max(0, queda_liquida(m, u, nivel_montante(m, u, volume + 0.01) - jus)))
+                jus = cota_canal(curva, vazao, nivel) if curva else hidro(m,"CFUGAMED",u,t,m.jusmed[u])
+                alturas.append(max(0, queda_liquida(m, u, montante - jus,t)))
+            jus = cota_canal(curva, q, nivel) if curva else hidro(m,"CFUGAMED",u,t,m.jusmed[u])
+            alturas.append(max(0, queda_liquida(m, u, nivel_montante(m, u, volume + 0.01,t) - jus,t)))
             # As três alturas amostram a referência, uma perturbação na vazão
             # e outra no volume. As secantes entram no próximo PL como termos
             # lineares separados para a capacidade da turbina e a do gerador.
@@ -122,8 +140,7 @@ def atualizar_limites_locais(m, novos):
             for i in m.len_vec:
                 k = u, i, t
                 if (u, i) in m.grupos_eng:
-                    turb = [m.qef[u, i] * (h / m.hef_eng[u]) ** m.expoente_eng[u] for h in alturas]
-                    ger = [m.potef[u, i] / (m.prod[u] * h) if h > 0 else m.q_maq[k].ub for h in alturas]
+                    turb, ger = zip(*(capacidades_maquina(m,u,i,h,t,m.q_maq[k].ub) for h in alturas))
                     m.qmax_maq[k] = turb[0]
                     m.limite_eng_local[k] = _limite_linear(turb, passo, delta_q, delta_v)
                     m.limite_ger_local[k] = _limite_linear(ger, passo, delta_q, delta_v)

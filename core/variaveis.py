@@ -1,3 +1,4 @@
+from sincro.dados.alteracoes import hidro, estados, vigente
 """Variáveis de decisão, defluências e produção hidrelétrica."""
 
 from datetime import datetime
@@ -19,31 +20,31 @@ def create_var(model, sist):
     model.b = pyo.Var(model.uhe, model.T, domain=dominio, bounds=(0, 0))
     model.gt = pyo.Var(model.ute, model.T, domain=dominio)
     model.itc = pyo.Var(model.flux, model.T, domain=dominio,
-                        bounds=lambda m, i, j, t: (0, m.cap_interc[i, j]))
+                        bounds=lambda m, i, j, t: (0, getattr(m, "limites_interc", {}).get((i,j,t), m.cap_interc[i,j])))
     model.df = pyo.Var(model.real, model.T, domain=dominio)
 
-    def limites_renovaveis(m, sub, fonte, hora):
-        if sub not in m.real or not sist["config"]["HABILITA_UNSI"]:
-            return pyo.Constraint.Skip
-        oferta = m.gen_ren_max[sub, fonte, hora]
-        return m.ren[sub, fonte, hora] <= oferta
+    habilita_unsi = sist["config"]["HABILITA_UNSI"]
 
-    def limites_por_submercado(m, sub, fonte, t):
-        pertence = sist["unsi"][fonte].get("SUB", sub) == sub
-        return (0, None if pertence and sub in m.real and sist["config"]["HABILITA_UNSI"] else 0)
+    model.ren = pyo.Var(model.pares_unsi,model.T,domain=dominio,bounds=(0, None if habilita_unsi else 0))
 
-    model.ren = pyo.Var(model.sub, model.unsi, model.T, domain=dominio, bounds=limites_por_submercado)
-    model.oferta_renovavel = pyo.Constraint(model.sub, model.unsi, model.T, rule=limites_renovaveis)
-    model.minimo_renovavel = pyo.Constraint(model.real, model.unsi, model.T, rule=lambda m, sub, fonte, t:
-        m.ren[sub, fonte, t] >= m.gen_ren_max[sub, fonte, t]
-        if sist["config"]["HABILITA_UNSI"] and fonte not in m.unsi_cut else pyo.Constraint.Skip)
+    model.oferta_renovavel = pyo.Constraint(model.pares_unsi,model.T,
+        rule= lambda m, sub, fonte, t:
+            m.ren[sub, fonte, t]<= m.gen_ren_max[sub, fonte, t] if habilita_unsi else pyo.Constraint.Skip
+    )
+
+    model.minimo_renovavel = pyo.Constraint(model.pares_unsi,model.T,
+        rule=lambda m, sub, fonte, t:
+            m.ren[sub, fonte, t]>= m.gen_ren_max[sub, fonte, t] if habilita_unsi and fonte not in m.unsi_cut else pyo.Constraint.Skip
+    )
+    
     # A variável usa a mesma unidade do objetivo; fcf preserva a consulta em reais.
     model.fcf_mil = pyo.Var(domain=dominio)
     model.fcf = pyo.Expression(expr=1_000 * model.fcf_mil)
 
     for uhe in model.conj_uhe_desv:
         for hora in model.T:
-            model.dv[uhe, hora].setub(None)
+            dados = vigente(sist["uhe"], uhe, hora)
+            model.dv[uhe, hora].setub(dados.get("QDESMAX") if dados["DESVIO"] else 0)
     for uhe in sist["bomb"]:
         for hora in model.T:
             model.b[uhe, hora].setub(None)
@@ -53,7 +54,7 @@ def create_var(model, sist):
         m.b[u, t] >= sist["bomb"][u]["QMIN"] if sist["bomb"][u]["QMIN"] > 0 else pyo.Constraint.Skip)
 
     def turbinamento(m, uhe, t):
-        return sum(m.q_maq[uhe, i, t] * m.maq[uhe, i] for i in m.len_vec if m.maq[uhe, i])
+        return sum(m.q_maq[uhe,i,t] * hidro(m,f"MAQ{i}",uhe,t,m.maq[uhe,i]) for i in m.len_vec)
 
     def defluencia(m, uhe, t):
         if t < m.T.first():
@@ -66,10 +67,10 @@ def create_var(model, sist):
     if fpha:
         grade = sist["dados_fpha"]["grade"] or {}
         model.uhe_fpha = pyo.Set(initialize=[
-            u for u in model.uhe if u in grade and any(model.maq[u, i] for i in model.len_vec)
+            u for u in model.uhe if u in grade and any(c[f"MAQ{i}"] for c in estados(sist["uhe"],u) for i in model.len_vec)
         ])
         model.grupos_fpha = pyo.Set(dimen=2, initialize=[
-            (u, i) for u in model.uhe_fpha for i in model.len_vec if model.maq[u, i]
+            (u, i) for u in model.uhe_fpha for i in model.len_vec if any(c[f"MAQ{i}"] for c in estados(sist["uhe"],u))
         ])
         model.geracao_fpha = pyo.Var(model.grupos_fpha, model.T, domain=dominio)
         preparar_laterais(model, sist)
@@ -81,18 +82,22 @@ def create_var(model, sist):
     return model
 
 
-def queda_liquida(m, uhe, queda_bruta):
-    if m.tipo_perdas[uhe] == 1:
-        return queda_bruta * (1 - m.perdas[uhe] / 100)
-    return queda_bruta - m.perdas[uhe]
+def queda_liquida(m, uhe, queda_bruta, t=None):
+    if not getattr(m,"aplicar_perdas",True):
+        return queda_bruta
+    perda = hidro(m,"PERDAS",uhe,t,m.perdas[uhe])
+    if hidro(m,"TIPO_PERDAS",uhe,t,m.tipo_perdas[uhe]) == 1:
+        return queda_bruta * (1 - perda / 100)
+    return queda_bruta - perda
 
 
 def _producao(model, sist=None):
-    def produtividade_inicial(m, uhe):
+    def produtividade_inicial(m, uhe, t=None):
         volume = m.v_util[uhe] + m.volmin[uhe]
-        jusante = m.hjus_ref[uhe] if hasattr(m, "hjus_ref") else m.jusmed[uhe]
-        queda = nivel_montante(m, uhe, volume) - jusante
-        return max(m.prod[uhe] * queda_liquida(m, uhe, queda), 0)
+        jusante = (m.hjus_ref[uhe] if uhe in getattr(m,"curvas_jus",{})
+                   else hidro(m,"CFUGAMED",uhe,t,m.jusmed[uhe]))
+        queda = nivel_montante(m, uhe, volume,t) - jusante
+        return max(hidro(m,"PROD_ESP",uhe,t,m.prod[uhe]) * queda_liquida(m,uhe,queda,t), 0)
 
     selecionadas = getattr(model, "uhe_fpha", ())
     model.prod_const = pyo.Expression([u for u in model.uhe if u not in selecionadas], rule=produtividade_inicial)
@@ -104,17 +109,26 @@ def _producao(model, sist=None):
             for t in model.T:
                 por_hora[u, t] = next(valor for data, valor in reversed(mudancas) if data <= t)
 
+    for u in getattr(model, "vigencias_uhe", {}):
+        if u not in model.uhe or u in selecionadas:
+            continue
+        for t in model.T:
+            por_hora[u,t] = produtividade_inicial(model,u,t)
+
+    model.prod_const_horaria = pyo.Expression( [u for u in model.uhe if u not in selecionadas], model.T, rule=lambda m, u, t: por_hora.get((u, t), m.prod_const[u]))
+
     def geracao_grupo(m, uhe, i, t):
-        if not m.maq[uhe, i]:
+        quantidade = hidro(m,f"MAQ{i}",uhe,t,m.maq[uhe,i])
+        if not quantidade:
             return 0.0
         if uhe in selecionadas:
             return m.geracao_fpha[uhe, i, t]
-        produtividade = por_hora.get((uhe, t), m.prod_const[uhe])
+        produtividade =  m.prod_const_horaria[uhe, t]
         if limitar_potencia:
             valor = pyo.value(produtividade)
             if valor > 0:
-                m.q_maq[uhe, i, t].setub(min(m.q_maq[uhe, i, t].ub, m.potef[uhe, i] / valor))
-        return produtividade * m.q_maq[uhe, i, t] * m.maq[uhe, i]
+                m.q_maq[uhe, i, t].setub(min(m.q_maq[uhe, i, t].ub, hidro(m,f"POTEF{i}",uhe,t,m.potef[uhe,i]) / valor))
+        return produtividade * m.q_maq[uhe, i, t] * quantidade
 
     def geracao_total(m, uhe, t):
         return sum(m.gh_maq[uhe, i, t] for i in m.len_vec)

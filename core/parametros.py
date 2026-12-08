@@ -1,6 +1,7 @@
 from bisect import bisect_left, bisect_right
 from math import isfinite
 from numbers import Real
+from sincro.dados.alteracoes import vigente
 import numpy as np
 import pyomo.environ as pyo
 
@@ -30,8 +31,7 @@ def _series(m, sist):
     m.afluencias_regularizadas = {(r["COD"],r["PER"]) for r in sist["vazoes"] if r.get("TIPO_DADVAZ")==3}
     m.qd_ant = pyo.Param(m.uhe, m.T_ant, initialize=vazoes(sist["defluencias"], "VAZ_DFL", m.T_ant), domain=dominio, default=0)
     m.demanda = pyo.Param(m.real, m.T, initialize=demanda, domain=dominio, default=0)
-    m.gen_ren_max = pyo.Param(m.real, m.unsi, m.T, initialize=renovaveis, domain=dominio, default=0)
-
+    m.gen_ren_max = pyo.Param(m.pares_unsi, m.T, initialize=renovaveis, domain=dominio, default=0)
 
 def _usos_consultivos(m, registros):
     """Soma as contribuições declaradas para cada UHE e hora do horizonte efetivo."""
@@ -111,6 +111,35 @@ def _rede(m, sist, hidros, termicas):
     m.uhe_desv = pyo.Param(m.uhe, initialize=desvios, domain=pyo.Any, default=[])
     m.uhe_bomb = pyo.Param(m.uhe, initialize=bombas, domain=pyo.Any, default=[])
 
+    m.redes_horarias = {}
+    redes = {}
+    hid = sist["uhe"]
+    term = sist["ute"]
+    datas = set()
+    for cadastro,campos in ((hid, ["JUSANTE","DESVIO",*(f"SUB_MAQ{i}" for i in m.len_vec)]), (term, ["SUB"])):
+        for ds, registros in getattr(cadastro,"vigencias",{}).values():
+            for t, anterior, atual in zip(ds[1:],registros,registros[1:]):
+                if any(anterior[c] != atual[c] for c in campos):
+                    datas.add(t)
+    for t in m.T:
+        if t in datas:
+            redes = {}
+            for nome, inicial in (("uhe_mont",montantes),("uhe_desv",desvios),("maq_sub",maquinas),("ute_sub",termicas_sub)):
+                redes[nome] = {k: [] for k in inicial}
+            for cod in hidros:
+                dados = vigente(hid,cod,t)
+                for campo,nome in (("JUSANTE","uhe_mont"),("DESVIO","uhe_desv")):
+                    if dados[campo] in hidros:
+                        redes[nome][dados[campo]].append(cod)
+                for i in m.len_vec:
+                    sub = dados[f"SUB_MAQ{i}"]
+                    if sub > 0:
+                        redes["maq_sub"][sub].append((cod,i))
+            for cod in termicas:
+                redes["ute_sub"][vigente(term,cod,t)["SUB"]].append(cod)
+        if redes:
+            m.redes_horarias[t] = redes
+
     tempos = {ligacao: 0 for ligacao in m.uhe_tviag}
     for ligacao, horas in sist["tviag"].items():
         origem, destino = ligacao.split(">")
@@ -119,6 +148,9 @@ def _rede(m, sist, hidros, termicas):
 
 
 def create_params(model, sist):
+    model.aplicar_perdas = sist["config"].get("HABILITA_PERDAS_HIDRAULICAS", True)
+    model.cadastro_uhe = sist["uhe"]
+    model.vigencias_uhe = getattr(sist["uhe"], "vigencias", {})
     hidros = {cod: u for cod, u in sist["uhe"].items() if cod in model.uhe}
     termicas = {cod: u for cod, u in sist["ute"].items() if cod in model.ute}
     _series(model, sist)
@@ -128,12 +160,14 @@ def create_params(model, sist):
     _rede(model, sist, hidros, termicas)
 
     dominio = pyo.NonNegativeReals
-    cvu = {cod: u["CVU"] for cod, u in termicas.items()}
-    disponibilidade = {cod: u["POT"] * u["FCMAX"] / 100 for cod, u in termicas.items()}
-    inflexibilidade = {cod: u["GTMIN"] for cod, u in sist["ute_init"].items()}
-    model.cvu = pyo.Param(model.ute, initialize=cvu, domain=dominio)
-    model.disp_term = pyo.Param(model.ute, initialize=disponibilidade, domain=dominio)
-    model.inflex_term = pyo.Param(model.ute, initialize=inflexibilidade, domain=dominio)
+    def termica(u, t):
+        return vigente(sist["ute"], u, t)
+
+    model.cvu = pyo.Param(model.ute, model.T, initialize=lambda m,u,t: termica(u,t)["CVU"], domain=dominio)
+    model.disp_term = pyo.Param(model.ute, model.T, initialize=lambda m,u,t:
+        termica(u,t)["POT"] * termica(u,t)["FCMAX"] / 100, domain=dominio)
+    model.inflex_term = pyo.Param(model.ute, model.T, initialize=lambda m,u,t:
+        termica(u,t).get("GTMIN", sist["ute_init"][u].get("GTMIN", 0)), domain=dominio)
 
     consumo = {cod: b["CONS"] for cod, b in sist["bomb"].items()}
     subs = {cod: b["SUB"] for cod, b in sist["bomb"].items()}

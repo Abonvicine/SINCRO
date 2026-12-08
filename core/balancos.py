@@ -1,3 +1,4 @@
+from sincro.dados.alteracoes import hidro, rede
 import pyomo.environ as pyo
 from datetime import timedelta
 from .engolimento import criar_engolimento
@@ -10,11 +11,11 @@ def create_physical_constraints(model):
             return 0  # DADVAZ tipo 3 já inclui a defluência das usinas de montante.
         return sum(
             m.qd[origem, t - timedelta(hours=m.tviag[origem, uhe])]
-            for origem in m.uhe_mont[uhe]
+            for origem in rede(m,"uhe_mont",uhe,t)
         )
 
     def vazao_adicional(m, uhe, t):
-        desvios = sum(m.dv[origem, t] for origem in m.uhe_desv[uhe])
+        desvios = sum(m.dv[origem, t] for origem in rede(m,"uhe_desv",uhe,t))
         bombas = sum(m.b[origem, t] for origem in m.uhe_bomb[uhe])
         return desvios + bombas
 
@@ -45,17 +46,17 @@ def _balanco_eletrico(m):
         return importacao - exportacao
 
     def geracao_hidro(m, sub, t):
-        return sum(m.gh_maq[uhe, i, t] for uhe, i in m.maq_sub[sub])
+        return sum(m.gh_maq[uhe, i, t] for uhe, i in rede(m,"maq_sub",sub,t))
 
     def geracao_termica(m, sub, t):
-        return sum(m.gt[ute, t] for ute in m.ute_sub[sub])
+        return sum(m.gt[ute, t] for ute in rede(m,"ute_sub",sub,t))
 
     def renovavel(m, sub, t):
-        return sum(m.ren[sub, fonte, t] for fonte in m.unsi)
+        return pyo.quicksum(m.ren[sub, fonte, t] for fonte in m.unsi_sub[sub])
 
     def oferta_renovavel(m, sub, t):
-        return sum(m.gen_ren_max[sub, fonte, t] for fonte in m.unsi)
-
+        return pyo.quicksum(m.gen_ren_max[sub, fonte, t] for fonte in m.unsi_sub[sub])
+    
     def consumo_bombas(m, sub, t):
         return sum(m.b[i, t] * m.bomb_demand[i] for i in m.conj_uhe_bomb if m.bomb_sub[i] == sub)
 
@@ -81,29 +82,36 @@ def create_operative_constraints(model, sist):
         criar_engolimento(model, sist["uhe"])
 
     def volume(m, uhe, t):
-        return pyo.inequality(m.volmin[uhe], m.v[uhe, t], m.volmax[uhe])
+        minimo = hidro(m,"VOLMIN",uhe,t,m.volmin[uhe])
+        maximo = hidro(m,"VOLMAX",uhe,t,m.volmax[uhe])
+        if maximo < minimo:
+            raise ValueError(f"UHE {uhe}, {t}: volume máximo inferior ao mínimo")
+        return pyo.inequality(minimo, m.v[uhe,t], maximo)
 
     def meta_final(m, uhe):
-        return m.v[uhe, m.T.last()] >= m.v_meta[uhe] + m.volmin[uhe]
+        t = m.T.last()
+        minimo = hidro(m,"VOLMIN",uhe,t,m.volmin[uhe])
+        maximo = hidro(m,"VOLMAX",uhe,t,m.volmax[uhe])
+        return m.v[uhe,t] >= minimo + (maximo-minimo) * sist["uhe_init"][uhe]["VMETA"] / 100
 
     def turbinamento(m, uhe, i, t):
-        if not m.maq[uhe, i]:
+        if not hidro(m,f"MAQ{i}",uhe,t,m.maq[uhe,i]):
             return pyo.Constraint.Skip
         if m.engolimento_por_cortes and (uhe, i) in m.grupos_fpha:
             return pyo.Constraint.Skip
         if hasattr(m, "limite_eng_local") and (uhe, i) in m.grupos_fpha:
             return m.q_maq[uhe, i, t] <= m.limite_eng_local[uhe, i, t]
-        limite = m.qmax_maq[uhe, i, t] if dinamico else m.qef[uhe, i]
+        limite = m.qmax_maq[uhe, i, t] if dinamico else hidro(m,f"QEF{i}",uhe,t,m.qef[uhe,i])
         return pyo.inequality(0.0, m.q_maq[uhe, i, t], limite)
 
     def termica(m, ute, t):
-        return m.gt[ute, t] <= m.disp_term[ute]
+        return m.gt[ute, t] <= m.disp_term[ute, t]
 
     model.vol_limits = pyo.Constraint(model.uhe, model.T, rule=volume)
     if sist["config"]["HABILITA_META_VARM"]:
         model.hydro_target = pyo.Constraint(model.uhe, rule=meta_final)
     model.q_limits = pyo.Constraint(model.uhe, model.len_vec, model.T, rule=turbinamento)
     model.minimo_termico = pyo.Constraint(model.ute, model.T, rule=lambda m, u, t:
-        m.gt[u, t] >= m.inflex_term[u] if m.inflex_term[u] > 0 else pyo.Constraint.Skip)
+        m.gt[u, t] >= m.inflex_term[u, t] if m.inflex_term[u, t] > 0 else pyo.Constraint.Skip)
     model.gt_limits = pyo.Constraint(model.ute, model.T, rule=termica)
     return model

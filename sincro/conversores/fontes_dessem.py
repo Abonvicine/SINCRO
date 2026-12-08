@@ -103,7 +103,8 @@ def rede(ds, eletricas):
         subs[i]["INTERC"].append(j)
         interc.setdefault(i,{})[chave] = {"NOME":chave,"LIM":max(vs)}
         if min(vs) != max(vs):
-            eletricas.adicionar(f"IA_{i}_{j}",f"INT({i},{j})",[(None,v) for v in vs])
+            interc[i][chave]["VIGENCIAS"] = [[a.isoformat(), b.isoformat(), x] for _,a,b,x in
+                decomp.intervalos(chave, horas, [(v,) for v in vs], False)]
     ia = ds.dad.ia(df=True)
     for (de,para),g in ia.groupby(["nome_submercado_de","nome_submercado_para"]):
         for i,j,col in ((de,para,"capacidade_de"),(para,de,"capacidade_para")):
@@ -155,6 +156,8 @@ def estado_hidraulico(ds, caso):
 def historico(ds,caso,horas):
     from idessem.dessem.deflant import Deflant
     uhes = cadastro(caso,"cadastro_uhe")
+    from sincro.dados.alteracoes import Cadastro
+    uhes = Cadastro(uhes, caso/"entradas/alterar_hidro.xlsx", horas[0][0], horas[-1][0])
     tabela = ds.dad.tviag(df=True)
     dados = Deflant.read(str(ds.arquivo("DEFLANT"))).defant(df=True)
     tempos, linhas = {}, []
@@ -207,7 +210,11 @@ def termicas(ds, eletricas):
     combinados = term.cadconf(df=True)
     cc = set(combinados.codigo_usina) if combinados is not None else set()
     eletricas.remover("CT_")
-    dados, init = {}, []
+    dados, init, alteracoes = {}, [], []
+    if ut is not None:
+        desconhecidas = set(ut.codigo_usina) - set(term.cadusit(df=True).codigo_usina)
+        if desconhecidas:
+            raise ValueError(f"UT ausente em CADTERM: {sorted(desconhecidas)}")
     for r in term.cadusit(df=True).itertuples():
         c = int(r.codigo_usina)
         un = unidades[unidades.codigo_usina == c]
@@ -220,9 +227,14 @@ def termicas(ds, eletricas):
         if c in cc:
             if limites_usina is None or limites_usina.empty:
                 raise ValueError(f"UTE {c}: falta limite agregado UT para o ciclo combinado")
-            pmax = float(limites_usina.geracao_maxima.max())
+        pmax = float(un.capacidade_geracao.sum())
+        if c in cc:
+            # UT já fornece a capacidade agregada das configurações de ciclo combinado.
+            teto_operativo = float(limites_usina.geracao_maxima.max())
         else:
-            pmax = float(un.capacidade_geracao.sum())
+            teto_operativo = pmax
+        maximos = np.full(len(eletricas.horas), teto_operativo)
+        minimos = np.zeros(len(eletricas.horas))
         individuais = ls.dropna(subset=["geracao_maxima"])
         if not individuais.empty:
             if c not in cc:
@@ -235,31 +247,34 @@ def termicas(ds, eletricas):
                     else:
                         _,valores = ds.series(g,eletricas.horas,"geracao_maxima","codigo_usina",ausencia=capacidade)[0]
                         maximos += np.minimum(capacidade,[v for v, in valores])
-                pmax = float(maximos.max())
-                if maximos.min() != pmax:
-                    eletricas.adicionar(f"OPERUT_{c}",f"GERT({c})",[(None,float(v)) for v in maximos])
             elif (individuais.geracao_maxima.eq(0).all() and
                     set(individuais.indice_unidade_geradora)==set(un.codigo_unidade) and
                     all(ds.instante(l,"inicial")<=eletricas.horas[0][0] and ds.instante(l,"final")>=eletricas.horas[-1][0]+decomp.HORA
                         for l in individuais.itertuples())):
-                pmax = 0.0
+                maximos.fill(0)
             elif limites_usina is None or limites_usina.geracao_maxima.max()!=0:
                 raise ValueError(f"UTE {c}: limites OPERUT parciais por unidade exigem representação individual")
         if ls.geracao_minima.fillna(0).any():
             raise ValueError(f"UTE {c}: mínimo OPERUT por unidade exige representação individual")
-        dados[c] = dict(NOME=r.nome_usina,SUB=int(r.codigo_submercado),POT=pmax,FCMAX=100,CVU=float(custos.pop()),TEIF=0,IP=0)
+        dados[c] = dict(NOME=r.nome_usina,SUB=int(r.codigo_submercado),POT=pmax,GTMIN=0,FCMAX=100,CVU=0,TEIF=0,IP=0)
+        alteracoes.append([c,"CVU",eletricas.horas[0][0],eletricas.horas[-1][0],float(custos.pop())])
         init.append([c,r.nome_usina,int(es.tempo_permanencia_estado.min()) if not es.empty else 0,
-                     int(es.estado.any()),0])
-    if ut is not None:
-        for c,g in ut.groupby("codigo_usina"):
-            if int(c) not in dados:
-                raise ValueError(f"UT {c} ausente em CADTERM")
-            if not g.tipo_restricao.eq(2).all() or g.unidade_restricao.dropna().ne(0).any():
+                     int(es.estado.any())])
+        if limites_usina is not None and not limites_usina.empty:
+            if not limites_usina.tipo_restricao.eq(2).all() or limites_usina.unidade_restricao.dropna().ne(0).any():
                 raise ValueError(f"UT {c}: esperados limites de geração em MW")
-            pares = [ds.series(g,eletricas.horas,col,"codigo_usina")[0][1] for col in ("geracao_minima","geracao_maxima")]
-            eletricas.adicionar(f"UT_{c}",f"GERT({c})",[(a[0],b[0]) for a,b in zip(*pares)])
+            def serie(coluna):
+                _, valores = ds.series(limites_usina, eletricas.horas, coluna, "codigo_usina")[0]
+                return [v for v, in valores]
+            minimos = serie("geracao_minima")
+            maximos = np.minimum(maximos, serie("geracao_maxima"))
+        for campo,valores in (("GTMIN",minimos),("POT",maximos)):
+            pares = [(float(v),) if v != dados[c][campo] else None for v in valores]
+            for _,a,b,v in decomp.intervalos(c,eletricas.horas,pares,False):
+                alteracoes.append([c,campo,a,b,v])
     salvar(eletricas.caso,"cadastro_ute",dados)
-    decomp.planilha(eletricas.caso/"entradas/term_init.xlsx","UTE",["COD","NOME","TEMPO","STATUS","GTMIN"],init)
+    decomp.planilha_alteracoes(eletricas.caso/"entradas/alterar_term.xlsx", alteracoes)
+    decomp.planilha(eletricas.caso/"entradas/term_init.xlsx","UTE",["COD","NOME","TEMPO","STATUS"],init)
 
 
 def restricoes_eletricas(ds, eletricas, equivalencias, fontes, *, ignorar_contratos=False):

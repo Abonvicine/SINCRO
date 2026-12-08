@@ -212,11 +212,14 @@ def cadastro(projeto):
     entradas = projeto / "entradas"
     plantas = carregar("cadastro_uhe.yaml")
     config = json.loads((projeto / "config.json").read_text(encoding="utf8"))
-    if config["HABILITA_MOD_HIDRO"]:
-        for linha in pd.read_excel(entradas / "modifs.xlsx").itertuples():
-            plantas[linha.COD][linha.PARAM] = linha.VALOR
+    from sincro.dados.alteracoes import Cadastro
     simuladas = pd.read_excel(entradas / "hidro_init.xlsx").COD
-    return {u: plantas[u] for u in simuladas}, carregar("bomb.yaml") or {}
+    inicio, fim = (datetime.strptime(config[k], "%d/%m/%Y %H:%M") for k in ("PER_INI", "PER_FIM"))
+    arquivo = entradas / "alterar_hidro.xlsx" if config.get("HABILITA_MOD_HIDRO", True) else None
+    plantas = Cadastro(plantas, arquivo, inicio, fim)
+    for u in set(plantas) - set(simuladas):
+        del plantas[u]
+    return plantas, carregar("bomb.yaml") or {}
 
 
 def volume_da_cota(planta, limites):
@@ -334,6 +337,13 @@ def selecionar_limites(regras, inicio, fim, plantas, bombas, usie):
             continue
         try:
             horas = preparar(r, inicio, fim, plantas, bombas, usie)
+            codigos = {u for u,_,_,_ in r.elementos}
+            limites = sorted({t for u,(datas,_) in getattr(plantas,"vigencias",{}).items()
+                              if u in codigos for t in datas if inicio < t < fim})
+            for a,b in zip(limites, limites[1:] + [fim]):
+                efetivas = {u: plantas.em(u,a) for u in plantas}
+                novos = preparar(r, inicio, fim, efetivas, bombas, usie)
+                horas.update({t:v for t,v in novos.items() if a <= t < b})
         except ForaDoCadastro as exc:
             r.excluida = True
             r.motivos.add(str(exc))

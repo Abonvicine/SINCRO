@@ -4,6 +4,7 @@ from functools import cached_property
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from datetime import date, datetime, time, timedelta
 
 import pandas as pd
 import yaml
@@ -37,6 +38,25 @@ def caminho(raiz, nome):
         raise ValueError(f"Caminho fora de {raiz}: {nome}")
     return destino
 
+
+def semana_acoplamento(mapa, ultima_hora):
+    """Identifica o estágio semanal da FCF."""
+
+    inicio = datetime.combine(mapa.inicio, time.min)
+    terminal = ultima_hora + timedelta(hours=1)
+
+    semana, resto = divmod(
+        terminal - inicio,
+        timedelta(days=7)
+    )
+
+    if resto or not 1 <= semana <= mapa.semanas:
+        raise ValueError(
+            f"Acoplamento da FCF incompatível com "
+            f"o horizonte: {terminal:%d/%m/%Y %H:%M}"
+        )
+
+    return semana
 
 def mapa_projeto(raiz):
     try:
@@ -100,9 +120,11 @@ class Dessem:
         for linha in self.arquivo("DADGER").read_text("latin1").splitlines():
             if linha.startswith("AC "):
                 campos = linha.split()
-                if campos[2] == "COTVOL":
+                if campos[2] == "COTTAR":
+                    campos[2] = "COTARE"
+                if campos[2] in ("COTVOL","COTARE"):
                     campos[3] = str(int(campos[3]) + 1)
-                esperado = 5 if campos[2] in ("COTVOL","COFEVA","POTEFE","VAZEFE","ALTEFE","NUMMAQ","DESVIO") else 4
+                esperado = 5 if campos[2] in ("COTVOL","COTARE","COFEVA","POTEFE","VAZEFE","ALTEFE","NUMMAQ","DESVIO") else 4
                 if len(campos) != esperado:
                     raise ValueError(f"AC DESSEM com vigência ou campos não suportados: {linha}")
                 linhas.append(f"AC  {int(campos[1]):3d} " + " ".join(campos[2:]))
@@ -199,17 +221,19 @@ def iniciar_por_dessem(caso, ds, grade, inicio, fim, arquivo_hidr, registro, lin
     dados = decomp.Caso(caso,horas)
     uh = ds.dad.uh(df=True)
     usinas = decomp.cadastro_hidr(arquivo_hidr,list(uh.codigo_usina),registro)
-    usinas = decomp.alteracoes(linhas_ac,usinas,(inicio.year,inicio.month),1)[1]
+    estados = decomp.alteracoes(linhas_ac, usinas, (inicio.year,inicio.month), semanas)
     binario = arquivo_hidr.read_bytes()
-    for u in usinas.values():
-        j = u["JUSANTE"]
-        visitados = set()
-        while j and j not in usinas:
-            if j in visitados or not 0 < j <= len(binario)//registro:
-                raise ValueError(f"Jusante inválida para {u['NOME']}: {j}")
-            visitados.add(j)
-            j = unpack_from("<i",binario,(j-1)*registro+32)[0]
-        u["JUSANTE"] = j
+    for cadastro in [usinas, *estados.values()]:
+        for u in cadastro.values():
+            j = u["JUSANTE"]
+            visitados = set()
+            while j and j not in cadastro:
+                if j in visitados or not 0 < j <= len(binario)//registro:
+                    raise ValueError(f"Jusante inválida para {u['NOME']}: {j}")
+                visitados.add(j)
+                j = unpack_from("<i",binario,(j-1)*registro+32)[0]
+            u["JUSANTE"] = j
+    dados.alteracoes_hidro(usinas, estados)
     dados.cad["cadastro_uhe"] = usinas
     dados.cad["sub"] = fontes_dessem.cadastro(DECK_PADRAO,"sub")
     for nome in ("restricoes_eletricas","restricoes_hidraulicas","param_eletricos","cortes_decomp"):
@@ -222,7 +246,7 @@ def iniciar_por_dessem(caso, ds, grade, inicio, fim, arquivo_hidr, registro, lin
     fontes_dessem.salvar(caso,"penalidades",fontes_dessem.cadastro(DECK_PADRAO,"penalidades"))
     config = json.loads((DECK_PADRAO/"config.json").read_text("utf8"))
     config.update(PER_INI=inicio.strftime("%d/%m/%Y %H:%M"),PER_FIM=horas[-1][0].strftime("%d/%m/%Y %H:%M"),
-                  PROD_HIDR="CONSTANTE",HABILITA_MOD_HIDRO=False,HABILITA_SAE=False,HABILITA_FCF=False,
+                  PROD_HIDR="CONSTANTE",HABILITA_MOD_HIDRO=True,HABILITA_SAE=False,HABILITA_FCF=False,
                   LIMITAR_POTENCIA_NOMINAL_UHE=True,HABILITA_POLI_JUSANTE=False,HABILITA_ENGOLIMENTO_MAXIMO=False,
                   ENGOLIMENTO_POR_CORTES_FPHA=False,HABILITA_AFOGAMENTO_EXPLICITO=False)
     (caso/"config.json").write_text(json.dumps(config),encoding="utf8")
@@ -250,7 +274,11 @@ def converter_fontes(mapa, dc, pasta_ds, grade, destino, nome_estudo):
 
     args = {"etapas_dessem":selecionadas}
     if "cadastro_hidraulico" in selecionadas:
-        args.update(arquivo_hidr=ds.arquivo("CADUSIH"), registro=792)
+        arquivo_hidr = ds.arquivo("CADUSIH")
+        args.update(
+            arquivo_hidr=arquivo_hidr,
+            registro=decomp.detectar_registro_hidr(arquivo_hidr)
+        )           
     if "modificacoes_cadastro" in selecionadas:
         args["linhas_ac"] = ds.alteracoes()
     if "usinas_e_estado_hidraulico" in selecionadas:
@@ -322,7 +350,10 @@ def converter_fontes(mapa, dc, pasta_ds, grade, destino, nome_estudo):
             decomp.salvar_yaml(sistema/"cortes_decomp.yaml",documento)
             config["HABILITA_FCF"] = True
         elif dc is not None and any(p.name.lower().startswith(("mapcut","cortdeco")) for p in dc.iterdir()):
-            documento, *_ = cortes.converter(*cortes.ler_deck(dc))
+            mapcut, cortdeco = cortes.ler_deck(dc)
+            mapa_fcf = cortes.ler_mapa(mapcut)
+            semana = cortes.semana_acoplamento(mapa_fcf, horas[-1][0])
+            documento, *_ = cortes.converter(mapcut, cortdeco, semana=semana)
             decomp.salvar_yaml(sistema/"cortes_decomp.yaml",documento)
             config["HABILITA_FCF"] = True
         config["NOME_ESTUDO"] = nome_estudo
