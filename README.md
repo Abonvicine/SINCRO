@@ -314,20 +314,6 @@ A versão 0.1.0 pode ser identificada pelo registro no [PyPI](https://pypi.org/p
 
 O cadastro de LPPs permite relacionar limites de intercâmbio com carga e geração a cada hora. Consulte a [metodologia, o inventário do deck DESSEM e a sintaxe das expressões](METODOLOGIA_LPP.md).
 
-## Licença
-
-O código-fonte do SINCRO é disponibilizado sob a [licença Apache 2.0](LICENSE).
-
-Copyright © 2026 Angelo Bonvicine.
-
-O nome SINCRO, seu logotipo e sua identidade visual não estão abrangidos pela licença do código-fonte, permanecendo reservados os respectivos direitos.
-
-Os dados e materiais provenientes de terceiros estão sujeitos às condições de utilização e distribuição estabelecidas por suas respectivas fontes.
-
-O SINCRO é um software de pesquisa independente, disponibilizado sem garantias, conforme os termos da licença. Consulte também o arquivo [NOTICE](NOTICE).
-
----
-
 <p align="center">
   <img src="assets/sincro-icon.png" alt="Símbolo SINCRO" width="64"><br>
   <strong>SINCRO</strong><br>
@@ -384,10 +370,24 @@ Execute `sincro -checkout "caminho/do/deck"` para conferir o atendimento dos lim
 
 O comando lê o checkout salvo por `sincro -run` em `saidas/inviab.log` (ou `saidas/validacao/inviab.log` em modo de validação). Os números correspondem à execução registrada. Sem esse registro, um deck sem resultados ou com resultados de uma versão anterior é resolvido em pasta temporária, usando as entradas atuais. O código de saída é 0 para atendimento integral, 2 quando há violações e 1 para erro ou valores indeterminados.
 
-## Escalonamento numérico do PL
+## Tratamento numérico do PL
 
-Em `config.json`, defina `HABILITA_ESCALONAMENTO_PL` como `true` para equilibrar o PL antes de cada chamada ao solver. O padrão é `false`. `FATOR_ESCALA_CUSTO_PL` define quantos reais correspondem a uma unidade monetária do solver. O valor padrão, 1000, mantém a unidade de mil reais usada pelo objetivo do SINCRO. Por exemplo, 5000 expressa o objetivo do solver em unidades de cinco mil reais.
+O SINCRO utiliza as unidades físicas originais das variáveis e restrições, com a função objetivo expressa em milhares de reais.
 
-O SINCRO converte os custos e a FCF para a unidade escolhida. Em seguida, calcula o fator de cada coluna pelo inverso da média geométrica entre o menor e o maior coeficiente em módulo, considerando as entradas diferentes de zero. Repete o cálculo para cada linha da matriz já escalonada por coluna. O cálculo usa as restrições e folgas ativas de cada PL, inclusive quando elas mudam entre etapas.
+O presolve, o escalonamento numérico da matriz e a recuperação das soluções primal e dual são realizados internamente pelo solver HiGHS.
 
-O despacho retorna às unidades físicas antes da medição de violações e da atualização de limites. Os relatórios usam o objetivo original, com os custos em reais ou mil reais conforme o campo, e os duais recuperados, incluindo o CMO em R$/MWh. Quando solicitados ao solver, os custos reduzidos também retornam às unidades do modelo. [Referência metodológica do Cobre](https://docs.cobre-rs.dev/math/lp-layout-and-scaling/)
+As tolerâncias de viabilidade primal, viabilidade dual e convergência são configuráveis pelo usuário. A solução final é avaliada pelo checkout das restrições originais do problema.
+
+## Licença
+
+O código-fonte do SINCRO é disponibilizado sob a [licença Apache 2.0](LICENSE).
+
+Copyright © 2026 Angelo Bonvicine.
+
+O nome SINCRO, seu logotipo e sua identidade visual não estão abrangidos pela licença do código-fonte, permanecendo reservados os respectivos direitos.
+
+Os dados e materiais provenientes de terceiros estão sujeitos às condições de utilização e distribuição estabelecidas por suas respectivas fontes.
+
+O SINCRO é um software de pesquisa independente, disponibilizado sem garantias, conforme os termos da licença. Consulte também o arquivo [NOTICE](NOTICE).
+
+---

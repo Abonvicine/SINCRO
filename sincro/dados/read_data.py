@@ -228,7 +228,6 @@ def report(m,config, outpath=DECK_PADRAO / "saidas"):
         denominador = 0.0
 
         cortes = m.cortes_fpha[getattr(m,"chaves_fpha",{}).get((uhe,t),str(uhe))]["planos"]
-        escalas = getattr(m, "escalas_duais_fpha", {})
 
         for k, (_, _, cq, _) in enumerate(cortes):
 
@@ -242,9 +241,7 @@ def report(m,config, outpath=DECK_PADRAO / "saidas"):
             if dual is None or not isfinite(dual):
                 return None
 
-            escala = escalas.get(linha.index(), 1.0)
-
-            peso = -1000.0 * dual / escala
+            peso = -1000.0 * dual
 
             if peso < -1e-7:
                 return None

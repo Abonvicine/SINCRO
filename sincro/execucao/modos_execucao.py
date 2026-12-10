@@ -7,7 +7,6 @@ from pyomo.contrib.appsi.solvers import Highs
 from pyomo.environ import Constraint, SolverFactory, Suffix, value
 
 from core import model
-from core.escalonamento import escalonar_pl, fator_custo
 from core.engolimento import atualizar_limites_locais, recalcular_limites
 from core.diagnostico import FISICAS, abrir_folgas, aplicar_relaxacoes, verificar_viabilidade, faltas_em_cabeceiras
 from sincro import DECK_PADRAO
@@ -135,15 +134,7 @@ def _opcoes(solver):
 
 
 def _solucionar(solver, m, metodo, log):
-    
-    k = getattr(m, "fator_escala_custo_pl", None)
-    if k is None:
-        return _resolver_pl(solver, m, metodo, log)
-    print(f"Escalonamento do PL: colunas e linhas por média geométrica, custos em unidades de {k:g} R$.", file=log)
-    with escalonar_pl(m, k) as escala:
-        status = _resolver_pl(solver, m, metodo, log)
-        escala.solucao_valida = status == "optimal"
-    return status
+    return _resolver_pl(solver, m, metodo, log)
 
 
 def _resolver_pl(solver, m, metodo, log):
@@ -372,7 +363,6 @@ def _resolver(sistema, saidas, highs, inviabilidades, *, apenas_checkout=False):
     
     m = model.build(sistema)
     originais = declaracoes(m)
-    m.fator_escala_custo_pl = fator_custo(config)
     m.dual = Suffix(direction=Suffix.IMPORT)
    
     for uhe, hora, falta in faltas_em_cabeceiras(m):

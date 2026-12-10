@@ -51,46 +51,85 @@ def declaracoes(modelo):
 
 
 def avaliar(modelo, originais, tolerancia):
+
     if not isfinite(tolerancia) or tolerancia < 0:
         raise ValueError("TOL_RELAXACAO inválida para o checkout")
+
     total = Counter()
     ocorrencias = defaultdict(list)
 
-    def conferir(item, inferior, corpo, superior, fator=1.):
+    def conferir(item, inferior, corpo, superior):
+
         c = item.parent_component()
         classe = _classe(c)
         total[classe] += 1
+
         numeros = []
+
         for expr in (inferior, corpo, superior):
             v = pyo.value(expr, exception=False)
-            numeros.append(v * fator if v is not None and isfinite(v) else None)
+            numeros.append(
+                v if v is not None and isfinite(v) else None
+            )
+
         lo, realizado, hi = numeros
-        if realizado is None or (inferior is not None and lo is None) or (superior is not None and hi is None):
+
+        if (
+            realizado is None
+            or (inferior is not None and lo is None)
+            or (superior is not None and hi is None)
+        ):
             dados = {"lado": "indeterminado"}
+
         elif lo is not None and lo - realizado > tolerancia:
-            dados = dict(lado="LINF", limite=lo, realizado=realizado, desvio=lo-realizado)
+            dados = dict(
+                lado="LINF",
+                limite=lo,
+                realizado=realizado,
+                desvio=lo - realizado
+            )
+
         elif hi is not None and realizado - hi > tolerancia:
-            dados = dict(lado="LSUP", limite=hi, realizado=realizado, desvio=realizado-hi)
+            dados = dict(
+                lado="LSUP",
+                limite=hi,
+                realizado=realizado,
+                desvio=realizado - hi
+            )
+
         else:
             return
+
         dados["restricao"] = item.name
         vigencia = getattr(c, "vigencias", {}).get(item.index())
+
         if vigencia:
             dados["vigencia"] = [str(t) for t in vigencia]
+
         ocorrencias[classe].append(dados)
 
+    # Verificação das restrições originais.
+
     for r, lo, corpo, hi in originais:
-        fator = 1.
-        if r.parent_component().local_name == "future_cost":
-            fator = getattr(modelo, "escalas_fcf", {}).get(r.index(), 1.)
-        conferir(r, lo, corpo, hi, fator)
+        conferir(r, lo, corpo, hi)
+
+    # Verificação dos limites das variáveis.
+
     for v in modelo.component_data_objects(pyo.Var, active=True):
+
         if v.parent_component().local_name == "folgas":
             continue
+
         lo, hi = v.bounds
+
         if lo is not None or hi is not None:
             conferir(v, lo, v, hi)
-    return dict(tolerancia=tolerancia, total=dict(total), ocorrencias=dict(ocorrencias))
+
+    return dict(
+        tolerancia=tolerancia,
+        total=dict(total),
+        ocorrencias=dict(ocorrencias)
+    )
 
 
 def mostrar(resultado):

@@ -63,7 +63,6 @@ class CadastroEPartidaTest(unittest.TestCase):
         m.hydro_target = pyo.Constraint(expr=m.x >= 2)
         m.limites_fpha = pyo.Constraint(expr=m.x <= -3)
         m.future_cost = pyo.Constraint([1], rule=lambda m, i: m.x >= 4)
-        m.escalas_fcf = {1: 8}
         m.pen_slack = pyo.Expression(expr=0)
         m.pen_fisica = pyo.Expression(expr=0)
         m.obj = pyo.Objective(expr=(m.pen_slack + m.pen_fisica)/1000)
@@ -73,7 +72,7 @@ class CadastroEPartidaTest(unittest.TestCase):
         solver = HighsDespacho()
         self.assertEqual(_solucionar(solver, m, "simplex", io.StringIO()), "optimal")
         self.assertAlmostEqual(pyo.value(m.pen_fisica), 20 + 2*6000 + 3*85000)
-        self.assertAlmostEqual(pyo.value(m.pen_slack), 4*8*1000*2)
+        self.assertAlmostEqual(pyo.value(m.pen_slack), 4*1000*2)
 
     def test_colisoes(self):
         with TemporaryDirectory() as temp:

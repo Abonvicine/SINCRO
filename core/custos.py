@@ -3,7 +3,6 @@ from math import isfinite
 from datetime import timedelta
 
 import pyomo.environ as pyo
-from .diagnostico import ALVO_MINIMO_ESCALA
 
 """Cortes de custo futuro, custos imediatos e penalidades do despacho."""
 
@@ -95,12 +94,7 @@ def create_future_cost_constraint(model, sist):
         )
 
     model.future_cost = pyo.ConstraintList()
-    
-    # Arquivo e variável em mil R$. Dividir a linha inteira mantém o peso da FCF
-    # no objetivo e evita coeficientes e lados direitos excessivos no solver.
-    
-    model.escalas_fcf = {}
-    
+  
     if len(set(usinas)) != len(usinas):
         raise ValueError("FCF: UHE repetida na lista de volumes dos cortes")
     
@@ -127,20 +121,14 @@ def create_future_cost_constraint(model, sist):
 
         # Escalonamento numérico do corte.
 
-        menor_coef = min((abs(coef) for _, coef in termos), default=1.0)
-        escala_corte = max(1.0, min(10_000.0, menor_coef / ALVO_MINIMO_ESCALA))
-
         parcela_volume = pyo.quicksum(
-            (coef / escala_corte) * volume_equivalente(uhe, coef)
+            coef * volume_equivalente(uhe, coef)
             for uhe, coef in termos
         )
 
-        linha = model.future_cost.add(
-            model.fcf_mil / escala_corte
-            >= corte["rhs"] / escala_corte + parcela_volume
+        model.future_cost.add(
+            model.fcf_mil >= corte["rhs"] + parcela_volume
         )
-
-        model.escalas_fcf[linha.index()] = escala_corte
 
  
     return model

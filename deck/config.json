@@ -7,8 +7,6 @@
     "SOLVER":"appsi_highs",
     "METODO_LP": "hipo",
     "NUMERO_THREADS": 6,
-    "HABILITA_ESCALONAMENTO_PL": false,
-    "FATOR_ESCALA_CUSTO_PL": 1000,
     "HABILITA_CROSSOVER": true,
     "PRECISAO_NUMERICA": 1e-8,
     "GAP_CONVERGENCIA": 1e-7,

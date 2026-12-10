@@ -97,7 +97,7 @@ class CicloRelaxacaoTest(unittest.TestCase):
         self.assertEqual(pyo.value(arredondar_linha(linha, 1)), 1e-10)
         self.assertEqual(pyo.value(arredondar_linha(1e-18*m.x[1], 1)), 1e-18)
 
-    def test_escala_preserva_desvio_e_custo_fisicos(self):
+    def test_folga_preserva_desvio_e_custo_fisicos(self):
         m, sistema = caso()
         m.RE_7.deactivate()
         m.power_bal.deactivate()
@@ -106,7 +106,7 @@ class CicloRelaxacaoTest(unittest.TestCase):
         abrir_folgas(m, sistema, [m.limites_fpha])
         Highs().solve(m)
         self.assertAlmostEqual(pyo.value(m.pen_fisica), 32 * 85_000_000)
-        self.assertNotEqual(pyo.value(m.folgas[1]), 32)
+        self.assertAlmostEqual(pyo.value(m.folgas[1]), 32)
         ajustes = []
         aplicar_relaxacoes(m, lambda r, d, c, lim, ajustado: ajustes.append((d, c, lim)))
         self.assertEqual(ajustes, [(32, 85_000_000, 0)])
@@ -222,6 +222,6 @@ class CicloRelaxacaoTest(unittest.TestCase):
         self.assertEqual(registros[-1]["violacoes"], 4)
         rh = next(e for e in registros if e.get("restricao") == "RH_8")
         self.assertAlmostEqual(rh["ajuste"], 16)
-        self.assertAlmostEqual(m.RH_8.ub, 1)
+        self.assertAlmostEqual(m.RH_8.ub, 32)
         self.assertEqual(m.RH_9.ub, 4)
         self.assertEqual(pyo.value(m.obj), 0)
