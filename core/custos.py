@@ -154,17 +154,12 @@ def create_objective(model, penalidades):
         m.dv[i, t] for i in m.conj_uhe_desv for t in m.T))
     m.pen_interc = pyo.Expression(expr=penalidades.get("INTERCAMBIO", 0) * pyo.quicksum(m.itc.values()))
     preco_corte = penalidades.get("CORTE_RENOVAVEL", 0)
-    m.pen_corte = pyo.Expression(expr=0)
-   
-    if preco_corte:
-        # Epígrafo horário: uma oferta relaxada nunca gera crédito por corte negativo.
-        ofertas = [(s, f, t) for s, f, t in m.oferta_renovavel
-                   if f in m.unsi_cut and m.gen_ren_max[s, f, t] > 0]
-        m.corte_renovavel = pyo.Var(ofertas, domain=pyo.NonNegativeReals,
-                                    bounds=lambda m, *k: (0, m.gen_ren_max[k]))
-        m.medicao_corte = pyo.Constraint(ofertas, rule=lambda m, *k:
-            m.corte_renovavel[k] + m.ren[k] >= m.gen_ren_max[k])
-        m.pen_corte.set_value(preco_corte * pyo.quicksum(m.corte_renovavel.values()))
+
+    m.pen_corte = pyo.Expression(
+        expr=preco_corte * pyo.quicksum(
+            m.corte_renovavel.values()
+        )
+    )
     
     m.pen_slack = pyo.Expression(expr=0)
     m.pen_fisica = pyo.Expression(expr=0)

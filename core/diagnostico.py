@@ -201,6 +201,32 @@ def verificar_viabilidade(m, tolerancia=1e-8):
 
         if desvio > tolerancia:
             violacoes.append((r.name, desvio))
+            
+    if hasattr(m, "ren"):
+
+        for v in m.ren.values():
+
+            valor = pyo.value(v)
+
+            inferior = (
+                v.lb if v.has_lb() else -math.inf
+            )
+
+            superior = (
+                v.ub if v.has_ub() else math.inf
+            )
+
+            desvio = max(
+                inferior - valor,
+                valor - superior,
+                0.0
+            )
+
+            if desvio > tolerancia:
+
+                violacoes.append(
+                    (v.name, desvio)
+                )
 
     violacoes.sort(key=lambda x: x[1], reverse=True)
 

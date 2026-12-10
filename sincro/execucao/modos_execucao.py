@@ -352,7 +352,7 @@ def _etapa_componente(componente):
     nome = componente.local_name
     origem = getattr(componente, "origem", None)
 
-    if origem == "elec_res" or nome in ("minimo_termico", "minimo_renovavel", "rampas_contratos"):
+    if origem == "elec_res" or nome in ("minimo_termico", "rampas_contratos"):
         return 2
     
     if origem == "hidr_res" or nome in ("hydro_target", "minimo_bomba", "future_cost"):
@@ -412,7 +412,7 @@ def _resolver(sistema, saidas, highs, inviabilidades, *, apenas_checkout=False):
 
     for componente in list(m.component_objects(Constraint, active=True)):
 
-        if componente.local_name in ("medicao_corte", "medicao_vert_turbina", "limite_volume_fcf", "sae_balanco"):
+        if componente.local_name in ( "medicao_vert_turbina", "limite_volume_fcf", "sae_balanco"):
             continue  # Definições de custo e conservação do estoque SAE ficam ativas e sem folga.
 
         numero = 1 if direto else _etapa_componente(componente)

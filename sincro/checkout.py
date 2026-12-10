@@ -29,11 +29,9 @@ def _classe(componente):
         return "Balanço elétrico"
     if nome in ("minimo_termico", "gt_limits"):
         return "Térmicas"
-    if nome in ("oferta_renovavel", "minimo_renovavel"):
-        return "Renováveis"
     if nome in ("limite_volume_fcf", "future_cost"):
         return "FCF"
-    if nome in ("medicao_corte", "medicao_vert_turbina"):
+    if nome in ("medicao_vert_turbina"):
         return "Medição de penalidades"
     if nome in ("contrato", "rampas_contratos"):
         return "Contratos"

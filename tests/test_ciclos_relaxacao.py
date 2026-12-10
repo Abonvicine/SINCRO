@@ -3,6 +3,7 @@ import json
 from math import inf, nextafter
 from pathlib import Path
 import unittest
+from core.variaveis import criar_renovaveis
 from unittest.mock import patch
 
 import pyomo.environ as pyo
@@ -460,15 +461,100 @@ class CicloRelaxacaoTest(unittest.TestCase):
         m.fcf = 0
         m.unsi_cut = ["vento"]
         chave = (1, "vento", 1)
-        m.oferta_renovavel = [chave]
+        m.pares_unsi = pyo.Set(
+            dimen=2,
+            initialize=[(1, "vento")]
+        )
+
         m.gen_ren_max = {chave: 20}
-        m.ren = pyo.Var([chave])
+
+        criar_renovaveis(m, True)
         create_objective(m, dict(DEFICIT=100, VERTIMENTO=1, TURBINAMENTO=2,
                                  DESVIO=3, INTERCAMBIO=4, CORTE_RENOVAVEL=5, MOVIMENTACAO_SAE=3))
-        for geracao, corte in [(18, 2), (23, 0)]:
+        for geracao, corte in [(0, 20), (18, 2), (20, 0)]:
             m.ren[chave].fix(geracao)
             Highs().solve(m)
             self.assertAlmostEqual(pyo.value(m.obj) * 1000, 200 + 3 + 4*0.05 + 3*2 + 4*3 + 5*4 + corte*5 + 12*3)
+
+    def test_limites_rigidos_renovaveis(self):
+
+        for habilita in (True, False):
+
+            with self.subTest(habilita=habilita):
+
+                m = pyo.ConcreteModel()
+
+                m.T = pyo.Set(initialize=[1])
+
+                m.pares_unsi = pyo.Set(
+                    dimen=2,
+                    initialize=[
+                        (1, "vento"),
+                        (1, "biomassa"),
+                        (1, "solar")
+                    ]
+                )
+
+                m.unsi_cut = pyo.Set(
+                    initialize=["vento", "solar"]
+                )
+
+                m.gen_ren_max = pyo.Param(
+                    m.pares_unsi,
+                    m.T,
+                    initialize={
+                        (1, "vento", 1): 100,
+                        (1, "biomassa", 1): 50,
+                        (1, "solar", 1): 0
+                    }
+                )
+
+                criar_renovaveis(m, habilita)
+
+                self.assertEqual(
+                    m.ren[1, "vento", 1].bounds,
+                    (0, 100 if habilita else 0)
+                )
+
+                self.assertEqual(
+                    m.ren[1, "biomassa", 1].bounds,
+                    (50, 50) if habilita else (0, 0)
+                )
+
+                self.assertEqual(
+                    m.ren[1, "solar", 1].bounds,
+                    (0, 0)
+                )
+
+                self.assertFalse(
+                    hasattr(m, "oferta_renovavel")
+                )
+
+                self.assertFalse(
+                    hasattr(m, "minimo_renovavel")
+                )
+
+                self.assertFalse(
+                    hasattr(m, "medicao_corte")
+                )
+
+                self.assertEqual(
+                    len(m.corte_renovavel),
+                    2 if habilita else 0
+                )
+
+                if habilita:
+
+                    m.ren[1, "vento", 1].value = 80
+
+                    self.assertAlmostEqual(
+                        pyo.value(
+                            m.corte_renovavel[
+                                1, "vento", 1
+                            ]
+                        ),
+                        20
+                    )
 
     def test_resultados_no_primeiro_otimo_completo_com_folgas(self):
         for sequencia, etapas in [("DIRETO", ["completo_com_folgas"]),

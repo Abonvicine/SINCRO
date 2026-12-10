@@ -18,7 +18,6 @@ UNIDADES_RESTRICOES = {
     "potencia_fpha": "energia",
     "limite_grupo_fpha": "energia",
     "gt_limits": "energia",
-    "oferta_renovavel": "energia",
     "limites_bomba": "vazao",
 
     # Restrições operativas
@@ -26,7 +25,6 @@ UNIDADES_RESTRICOES = {
     "volume_espera": "volume",
     "minimo_bomba": "vazao",
     "minimo_termico": "energia",
-    "minimo_renovavel": "energia",
     "rampas_contratos": "energia",
 }
 
@@ -78,7 +76,6 @@ FATORES_RESTRICOES = {
     "potencia_fpha": "FATOR_CAPACIDADE_FISICA",
     "limite_grupo_fpha": "FATOR_CAPACIDADE_FISICA",
     "gt_limits": "FATOR_CAPACIDADE_FISICA",
-    "oferta_renovavel": "FATOR_CAPACIDADE_FISICA",
     "limites_bomba": "FATOR_CAPACIDADE_FISICA",
 }
 

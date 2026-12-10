@@ -8,6 +8,40 @@ import pyomo.environ as pyo
 from .fpha import criar_fpha, preparar_laterais
 from .jusante import nivel_montante, preparar_jusante
 
+def criar_renovaveis(model, habilita_unsi):
+
+    def limites(m, sub, fonte, t):
+
+        if not habilita_unsi:
+            return (0, 0)
+
+        oferta = pyo.value(
+            m.gen_ren_max[sub, fonte, t]
+        )
+
+        if fonte in m.unsi_cut:
+            return (0, oferta)
+
+        return (oferta, oferta)
+
+    model.ren = pyo.Var(
+        model.pares_unsi,
+        model.T,
+        domain=pyo.NonNegativeReals,
+        bounds=limites
+    )
+
+    indices_corte = [
+        (s, f, t)
+        for s, f, t in model.ren
+        if habilita_unsi and f in model.unsi_cut
+    ]
+
+    model.corte_renovavel = pyo.Expression(
+        indices_corte,
+        rule=lambda m, s, f, t:
+            m.gen_ren_max[s, f, t] - m.ren[s, f, t]
+    )
 
 def create_var(model, sist):
     dominio = pyo.NonNegativeReals
@@ -23,19 +57,7 @@ def create_var(model, sist):
                         bounds=lambda m, i, j, t: (0, getattr(m, "limites_interc", {}).get((i,j,t), m.cap_interc[i,j])))
     model.df = pyo.Var(model.real, model.T, domain=dominio)
 
-    habilita_unsi = sist["config"]["HABILITA_UNSI"]
-
-    model.ren = pyo.Var(model.pares_unsi,model.T,domain=dominio,bounds=(0, None if habilita_unsi else 0))
-
-    model.oferta_renovavel = pyo.Constraint(model.pares_unsi,model.T,
-        rule= lambda m, sub, fonte, t:
-            m.ren[sub, fonte, t]<= m.gen_ren_max[sub, fonte, t] if habilita_unsi else pyo.Constraint.Skip
-    )
-
-    model.minimo_renovavel = pyo.Constraint(model.pares_unsi,model.T,
-        rule=lambda m, sub, fonte, t:
-            m.ren[sub, fonte, t]>= m.gen_ren_max[sub, fonte, t] if habilita_unsi and fonte not in m.unsi_cut else pyo.Constraint.Skip
-    )
+    criar_renovaveis(model,sist["config"]["HABILITA_UNSI"])
     
     # A variável usa a mesma unidade do objetivo; fcf preserva a consulta em reais.
     model.fcf_mil = pyo.Var(domain=dominio)
