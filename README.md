@@ -11,6 +11,7 @@
   <img src="https://img.shields.io/badge/Python-3.10%2B-06234D" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/otimiza%C3%A7%C3%A3o-Pyomo%20%7C%20HiGHS-00A9F4" alt="Pyomo e HiGHS">
   <img src="https://img.shields.io/badge/resolu%C3%A7%C3%A3o-hor%C3%A1ria-06234D" alt="Resolução horária">
+  <a href="https://doi.org/10.5281/zenodo.25074326"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.25074326.svg" alt="DOI"></a>
 </p>
 
 <p align="center">
@@ -417,11 +418,11 @@ SINCRO/
 
 Caso utilize o SINCRO em pesquisas, cite a versão específica utilizada no estudo. Os metadados estão disponíveis em [CITATION.cff](https://github.com/Abonvicine/SINCRO/blob/main/CITATION.cff).
 
-> BONVICINE, Angelo. *SINCRO — Simulador Individualizado e Cronológico da Operação*. Versão 0.2.0. Software, 2026. Disponível em: https://github.com/Abonvicine/SINCRO.
+> BONVICINE, Angelo. *SINCRO — Simulador Individualizado e Cronológico da Operação*. Versão 0.2.0. Zenodo, 2026. Software. DOI: [10.5281/zenodo.25074326](https://doi.org/10.5281/zenodo.25074326).
 
 Autor: [Angelo Bonvicine — ORCID 0009-0006-1376-786X](https://orcid.org/0009-0006-1376-786X).
 
-O DOI poderá ser incorporado à referência após o registro da release no Zenodo.
+O registro científico do software está disponível no [Zenodo](https://doi.org/10.5281/zenodo.25074326). Para garantir a reprodutibilidade, utilize o DOI correspondente à versão empregada no estudo.
 
 ## Pesquisa e colaboração
 
