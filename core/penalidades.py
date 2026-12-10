@@ -1,5 +1,6 @@
 import pyomo.environ as pyo
 import ast
+from numbers import Real
 from math import isfinite
 from functools import lru_cache
 
@@ -287,9 +288,10 @@ def fator_restricao(componente, penalidades):
         chave,
         FATORES_PADRAO[chave]
     )
-
+    
     if (
-        type(fator) not in (int, float)
+        not isinstance(fator, Real)
+        or isinstance(fator, bool)
         or not isfinite(fator)
         or fator < 1
     ):
@@ -299,7 +301,7 @@ def fator_restricao(componente, penalidades):
             "e maior ou igual a 1"
         )
 
-    return fator
+    return float(fator)
 
 def custo_folga(componente, penalidades, referencias):
 
@@ -350,7 +352,8 @@ def custo_folga(componente, penalidades, referencias):
         custo = referencias[unidade] * fator
 
     if (
-        type(custo) not in (int, float)
+        not isinstance(custo, Real)
+        or isinstance(custo, bool)
         or not isfinite(custo)
         or custo <= 0
     ):
