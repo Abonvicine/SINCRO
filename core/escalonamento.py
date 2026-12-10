@@ -60,44 +60,64 @@ class EscalasPL:
 @contextmanager
 def escalonar_pl(modelo, k):
     """Escalona somente durante o solve, preservando componentes para a base persistente."""
+    
     escala = EscalasPL(k)
     linhas = []
     extremos = ComponentMap()
     theta = modelo.component("fcf_mil")
     cortes = modelo.component("future_cost")
+    folgas = modelo.component("folgas")
+    
     if theta is not None:
         # A variável e os cortes da FCF passam de mil R$ para unidades de K R$.
         # Seu coeficiente no objetivo permanece unitário antes da equilibração.
         escala.colunas[theta] = 1 / escala.custo
+    
     for r in modelo.component_data_objects(pyo.Constraint, active=True):
         inferior, corpo, superior = r.to_bounded_expression(evaluate_bounds=True)
         rep = _linear(corpo)
         linhas.append((r, rep, inferior, superior))
         unidade_linha = escala.custo if r.parent_component() is cortes else 1.
+        
         for v, coef in zip(rep.linear_vars, rep.linear_coefs):
+
+            # Preserva o escalonamento específico das folgas
+            # penalizadas realizado durante a montagem do PL.
+            
+            if v.parent_component() is folgas:
+                continue
+
             a = abs(coef * unidade_linha * escala.colunas.get(v, 1.))
+
             if a:
                 limites = extremos.get(v)
+
                 if limites is None:
                     extremos[v] = [a, a]
                 else:
                     limites[0] = min(a, limites[0])
-                    limites[1] = max(a, limites[1])
+                    limites[1] = max(a, limites[1]) 
+
     for v, (menor, maior) in extremos.items():
         if v.is_continuous():
             escala.colunas[v] = escala.colunas.get(v, 1.) * _fator(menor, maior)
+    
     extremos.clear()
 
     objetivo, = modelo.component_data_objects(pyo.Objective, active=True)
     expr_objetivo = objetivo.expr
     obj = _linear(expr_objetivo)
+    
     variaveis = []
     originais = []
+    
     sufixos = [(s, ComponentMap(s)) for nome in ("dual", "rc")
                if (s := modelo.component(nome)) is not None]
+   
     try:
         for s, _ in sufixos:
             s.clear()
+        
         for v, d in escala.colunas.items():
             if d == 1:
                 continue
@@ -110,6 +130,7 @@ def escalonar_pl(modelo, k):
             v.setub(None if ub is None else ub / d)
             if v.value is not None:
                 v.set_value(v.value / d, skip_validation=True)
+        
         for r, rep, lb, ub in linhas:
             magnitudes = [abs(a * escala.colunas.get(v, 1.))
                           for v, a in zip(rep.linear_vars, rep.linear_coefs) if a]
@@ -118,6 +139,7 @@ def escalonar_pl(modelo, k):
             originais.append((r, r.expr))
             r.set_value((None if lb is None else lb * d, _expressao(rep, escala.colunas, d),
                          None if ub is None else ub * d))
+        
         linhas.clear()
         objetivo.set_value(_expressao(obj, escala.colunas, escala.custo))
         yield escala
