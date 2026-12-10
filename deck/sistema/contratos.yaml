@@ -1,3 +1,64 @@
-# Exemplo de importação (MW no instante anterior ao estudo):
-# 65: {NOME: Compra fronteira, TIPO: CI, SUB: 1, INICIAL: 20}
-{}
+601:
+  TIPO: CE
+  SUB: 4
+  NOME: MBXNG3-E-F
+602:
+  TIPO: CE
+  SUB: 4
+  NOME: MBXNG4-E-F
+611:
+  TIPO: CI
+  SUB: 1
+  NOME: MDRIO1-I-F
+612:
+  TIPO: CI
+  SUB: 1
+  NOME: MDRIO2-I-F
+621:
+  TIPO: CE
+  SUB: 1
+  NOME: MDRIO1-E-F
+622:
+  TIPO: CE
+  SUB: 1
+  NOME: MDRIO2-E-F
+631:
+  TIPO: CI
+  SUB: 4
+  NOME: MBXNG3-I-F
+632:
+  TIPO: CI
+  SUB: 4
+  NOME: MBXNG4-I-F
+701:
+  TIPO: CE
+  SUB: 4
+  NOME: MBXNG1-E-F
+702:
+  TIPO: CE
+  SUB: 4
+  NOME: MBXNG2-E-F
+711:
+  TIPO: CI
+  SUB: 1
+  NOME: MDEST1-I-F
+712:
+  TIPO: CI
+  SUB: 1
+  NOME: MDEST2-I-F
+721:
+  TIPO: CE
+  SUB: 1
+  NOME: MDEST1-E-F
+722:
+  TIPO: CE
+  SUB: 1
+  NOME: MDEST2-E-F
+731:
+  TIPO: CI
+  SUB: 4
+  NOME: MBXNG1-I-F
+732:
+  TIPO: CI
+  SUB: 4
+  NOME: MBXNG2-I-F
