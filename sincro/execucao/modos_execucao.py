@@ -7,9 +7,11 @@ from pyomo.contrib.appsi.solvers import Highs
 from pyomo.environ import Constraint, SolverFactory, Suffix, value
 
 from core import model
+from core.escalonamento import escalonar_pl, fator_custo
 from core.engolimento import atualizar_limites_locais, recalcular_limites
 from core.diagnostico import FISICAS, abrir_folgas, aplicar_relaxacoes, verificar_viabilidade, faltas_em_cabeceiras
 from sincro import DECK_PADRAO
+from sincro.checkout import avaliar, declaracoes
 from sincro.dados import read_data
 from sincro.execucao.energia import manter_processamento
 from sincro.terminal import campo, mensagem
@@ -134,6 +136,17 @@ def _opcoes(solver):
 
 def _solucionar(solver, m, metodo, log):
     
+    k = getattr(m, "fator_escala_custo_pl", None)
+    if k is None:
+        return _resolver_pl(solver, m, metodo, log)
+    print(f"Escalonamento do PL: colunas e linhas por média geométrica, custos em unidades de {k:g} R$.", file=log)
+    with escalonar_pl(m, k) as escala:
+        status = _resolver_pl(solver, m, metodo, log)
+        escala.solucao_valida = status == "optimal"
+    return status
+
+
+def _resolver_pl(solver, m, metodo, log):
     reiniciar = getattr(m, "tem_solucao_otima", False)
    
     _opcoes(solver)["solver"] = "hipdlp" if metodo == "gpu_nvidia" else metodo
@@ -182,10 +195,13 @@ def _solucionar(solver, m, metodo, log):
             solver.load_vars()
             m.tem_solucao_otima = True
             if hasattr(m, "dual"):
-                linhas = [linha for linha in m.power_bal.values() if linha.active]
-                if hasattr(m, "hydro_target"):
-                    linhas.extend(linha for linha in m.hydro_target.values() if linha.active)
+                familias = ["power_bal", "hydro_target", "hydro_bal", "limite_volume_fcf"]
+                if getattr(m, "ultimo_pl", False):
+                    familias.append("limites_fpha")
+                linhas = [r for nome in familias for r in getattr(m, nome, {}).values() if r.active]
                 m.dual.update(solver.get_duals(linhas))
+            if hasattr(m, "rc"):
+                m.rc.update(solver.get_reduced_costs())
         return status
     opcoes_partida = {}
     if reiniciar:
@@ -310,7 +326,7 @@ def _etapa_componente(componente):
     nome = componente.local_name
     origem = getattr(componente, "origem", None)
 
-    if origem == "elec_res" or nome in ("minimo_termico", "minimo_renovavel"):
+    if origem == "elec_res" or nome in ("minimo_termico", "minimo_renovavel", "rampas_contratos"):
         return 2
     
     if origem == "hidr_res" or nome in ("hydro_target", "minimo_bomba", "future_cost"):
@@ -335,7 +351,7 @@ def _gerar_relatorios(m, config, saidas):
                 folgas_operativas=value(m.pen_slack), folgas_fisicas=value(m.pen_fisica),
                 custo_futuro=value(m.fcf), total=value(m.obj) * 1000)
 
-def _resolver(sistema, saidas, highs, inviabilidades):
+def _resolver(sistema, saidas, highs, inviabilidades, *, apenas_checkout=False):
 
     def formatar_numero(valor, casas=2):
         return f"{valor:,.{casas}f}".translate(
@@ -355,6 +371,8 @@ def _resolver(sistema, saidas, highs, inviabilidades):
     mensagem("ETAPA", "Montando o problema de despacho.")
     
     m = model.build(sistema)
+    originais = declaracoes(m)
+    m.fator_escala_custo_pl = fator_custo(config)
     m.dual = Suffix(direction=Suffix.IMPORT)
    
     for uhe, hora, falta in faltas_em_cabeceiras(m):
@@ -418,6 +436,7 @@ def _resolver(sistema, saidas, highs, inviabilidades):
 
         print(f"Iniciando solução com {metodo}.", file=highs, flush=True)
         
+        m.ultimo_pl = numero == len(etapas)
         status = _solucionar(solver, m, metodo, highs)
         
         print(f"Término: {status}", file=highs, flush=True)
@@ -450,27 +469,12 @@ def _resolver(sistema, saidas, highs, inviabilidades):
             print(f"Engolimento após etapa {numero}: desvio máximo {desvio:.6g} m³/s, "
                   f"{len(novos)} limites atualizados.", file=highs, flush=True)
 
-        if isinstance(solver, Highs):
-
-            linhas = list(m.hydro_bal.values())
-
-            if hasattr(m, "limite_volume_fcf"):
-                linhas.extend(
-                    r for r in m.limite_volume_fcf.values()
-                    if r.active
-                )
-
-            if numero == len(etapas):
-                if hasattr(m, "limites_fpha"):
-                    linhas.extend(
-                        r for r in m.limites_fpha.values()
-                        if r.active
-                    )
-
-            m.dual.update(solver.get_duals(linhas))
-    
+    resultado_checkout = avaliar(m, originais, config["TOL_RELAXACAO"])
+    if apenas_checkout:
+        return resultado_checkout
     parcelas = _gerar_relatorios(m, config, saidas)
     
+    registrar(inviabilidades, "checkout_final", **resultado_checkout)
     registrar(inviabilidades, "parcelas_objetivo", **parcelas)
     registrar(inviabilidades, "resumo", etapa=etapa, termino=status, violacoes=ajustes, com_folgas=manter_folgas)
     

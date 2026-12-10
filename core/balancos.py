@@ -110,6 +110,11 @@ def create_operative_constraints(model, sist):
         return m.gt[ute, t] <= m.disp_term[ute, t]
 
     model.vol_limits = pyo.Constraint(model.uhe, model.T, rule=volume)
+    tetos = sist.get("volume_espera", {})
+    if tetos:
+        indices = [(u, t) for u, t in tetos if t in model.T]
+        model.volume_espera = pyo.Constraint(indices, rule=lambda m, u, t: m.v[u, t] <= tetos[u, t])
+        model.volume_espera.origem = "hidr_res"
     if sist["config"]["HABILITA_META_VARM"]:
         model.hydro_target = pyo.Constraint(model.uhe, rule=meta_final)
     model.q_limits = pyo.Constraint(model.uhe, model.len_vec, model.T, rule=turbinamento)

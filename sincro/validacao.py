@@ -185,11 +185,14 @@ def verificar_modelo(modelo, diagnosticos, tolerancia):
 
 
 def validar(pasta):
+    from core.escalonamento import fator_custo
+
     diagnosticos = Diagnosticos()
     etapa = "config.json"
     try:
         mensagem("ETAPA", f"Validando o deck em {pasta.resolve()}")
         config = json.loads((pasta / etapa).read_text(encoding="utf-8-sig"))
+        fator_custo(config)
         inicio, fim = (datetime.strptime(config[k], "%d/%m/%Y %H:%M") for k in ("PER_INI", "PER_FIM"))
         if fim < inicio:
             raise ValueError("PER_FIM anterior a PER_INI")

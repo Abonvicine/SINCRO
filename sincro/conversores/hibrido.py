@@ -353,6 +353,7 @@ def converter_fontes(mapa, dc, pasta_ds, grade, destino, nome_estudo):
             dados["DEFICIT"] = float(custos.pop())
             decomp.salvar_yaml(arquivo,dados)
         if "restricoes_hidraulicas" in selecionadas:
+            fontes_dessem.controle_cheias(ds, caso, horas)
             restricoes.converter(pasta_ds, caso, projeto=caso, sobrescrever=True,
                                  periodo=(horas[0][0],horas[-1][0]+decomp.HORA))
         if "cortes_fcf" in selecionadas:
@@ -375,6 +376,9 @@ def converter_fontes(mapa, dc, pasta_ds, grade, destino, nome_estudo):
         if dc is None:
             from sincro.conversores import fpha_dessem
             fpha_dessem.converter(ds,caso,config)
+            config.update(HABILITA_RES_HIDRO_VAR=True, HABILITA_RES_HIDRO_MED=True,
+                          HABILITA_ENGOLIMENTO_MAXIMO=True, HABILITA_AFOGAMENTO_EXPLICITO=True,
+                          ENGOLIMENTO_POR_CORTES_FPHA=True)
         (caso/"config.json").write_text(json.dumps(config,ensure_ascii=False,indent=2),encoding="utf8")
         if dc is not None:
             decomp.salvar_yaml(caso/"mapa_conversor.yaml", mapa)

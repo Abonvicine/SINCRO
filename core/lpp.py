@@ -40,6 +40,7 @@ def incluir_lpp(model, cadastro):
         seletores = [compilar(x) for x in dados["SELETORES"]]
         linhas = pyo.ConstraintList()
         linhas.origem = "elec_res"
+        linhas.classe_checkout = "LPP"
         linhas.codigo = codigo
         linhas.custo_folga = dados.get("CUSTO_FOLGA")
         linhas.vigencias = {}

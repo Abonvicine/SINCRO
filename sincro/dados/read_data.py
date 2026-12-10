@@ -9,6 +9,7 @@ import pandas as pd
 import pyomo.environ as pyo
 
 from .contratos import INATIVO, ler_contratos
+from .cheias import limites_volume_espera
 from .patamares import ler_patamares, inteiro_positivo, hora_valida
 from sincro import DECK_PADRAO
 from sincro.dados.alteracoes import Cadastro, hidro
@@ -765,6 +766,10 @@ def carregar_sistema(pasta, config, saidas=None, *, gravar_saidas=True):
     termicas = Cadastro(base_term, entradas / "alterar_term.xlsx", *periodo)
 
     hidro_init = uhe_init(entradas / "hidro_init.xlsx")
+    controle = pasta / "sistema" / "controle_cheias.yaml"
+    sistema["volume_espera"] = limites_volume_espera(
+        ler_cadastro_restricoes(controle) if controle.exists() else {},
+        entradas / "volume_espera.xlsx", cadastro, hidro_init, periodo)
     simuladas = list(hidro_init)
     montantes = utils.upstream(cadastro, simuladas)
     utils.draw_upstreams(cadastro, simuladas, saidas / "cascatas.txt" if gravar_saidas else None, montantes=montantes)

@@ -21,6 +21,32 @@ def salvar(caso, nome, dados):
     decomp.salvar_yaml(caso/"sistema"/(nome+".yaml"), dados)
 
 
+def controle_cheias(ds, caso, horas):
+    """Projeta limites VE vigentes na grade horária; lacunas ficam sem restrição."""
+    tabela = ds.dad.ve(df=True)
+    declaradas, linhas = {}, []
+    if tabela is not None:
+        usinas = cadastro(caso, "cadastro_uhe")
+        janela = ds.janela_tm(horas)
+        for codigo, grupo in tabela.groupby("codigo_usina"):
+            u = int(codigo)
+            valores = np.full(len(janela.amostras), np.nan)
+            for r in grupo.itertuples():
+                a, b = ds.instante(r, "inicial"), ds.instante(r, "final")
+                if not 0 <= r.volume <= 100 or b <= a:
+                    raise ValueError(f"VE da UHE {u}: percentual ou vigência inválida")
+                valores[(janela.amostras >= a) & (janela.amostras < b)] = r.volume
+            limites = janela.limites_horarios([(None, v) for v in valores])
+            registros = decomp.intervalos(u, horas, [None if v is None else (v[1],) for v in limites], True)
+            if registros:
+                if u not in usinas:
+                    raise ValueError(f"VE da UHE {u}: usina ausente do cadastro")
+                declaradas[u] = {"NOME": usinas[u]["NOME"]}
+                linhas.extend(registros)
+    salvar(caso, "controle_cheias", declaradas)
+    decomp.planilha(caso/"entradas/volume_espera.xlsx", "Series", decomp.SERIES, linhas)
+
+
 def remapear_renovaveis_decomp(caso, mapa):
     class Tradutor(ast.NodeTransformer):
         def visit_Call(self, no):

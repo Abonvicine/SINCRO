@@ -369,3 +369,25 @@ sobreposições, e cada vigência ativa deve estar totalmente contida nele.
 Patamar ausente na vigência gera erro. `INTERVALO: PERIODO` (padrão)
 preserva a média convencional; deixe `PATAMAR` em branco nos demais tipos.
 Decks com o campo `HORAS` da implementação anterior devem ser reconvertidos.
+
+## Volume de espera para controle de cheias
+
+Declare as UHEs participantes por código em `sistema/controle_cheias.yaml`. Por exemplo, `1: {NOME: CAMARGOS}`. Em `entradas/volume_espera.xlsx`, use a aba `Series` com as colunas `COD`, `DATA_I`, `DATA_F` e `VALOR`. As datas são horas inteiras do Excel. O início é inclusivo e o fim é exclusivo. Fora das vigências, vale o limite ordinário de armazenamento.
+
+Informe em `VALOR` o percentual máximo do volume útil que pode ficar armazenado, de 0 a 100. Para 80%, digite **80**. Com volumes mínimo e máximo de 20 e 120 hm³, o limite de armazenamento é 100 hm³ e ficam disponíveis 20 hm³ para amortecer cheias. O SINCRO recalcula esse teto com os volumes vigentes após as alterações de cadastro. Declarar uma UHE a fio d’água, inclusive quando ela passa a essa condição durante o estudo, gera erro.
+
+O conversor DESSEM preenche os dois arquivos a partir dos registros VE. Ao projetar o VE na grade horária, considera a média dos limites declarados nas meias-horas da hora. Uma vigência só na última meia-hora do dia limita o armazenamento no fim da hora das 23h. [Manual de Metodologia do DESSEM, seção 23.5, equação 23.13](referencias/DESSEM_ManualMetodologia_22.pdf#page=186)
+
+## Conferência do despacho final
+
+Execute `sincro -checkout "caminho/do/deck"` para conferir o atendimento dos limites originais pelo último despacho. O terminal agrupa as linhas por classe e mostra a restrição, o lado violado, o limite, o valor realizado e a magnitude do desvio. A comparação usa `TOL_RELAXACAO` nas unidades de cada linha, após recuperar as unidades originais do PL. Os limites de variáveis também são conferidos. Restrições inativas ficam fora das contagens.
+
+O comando lê o checkout salvo por `sincro -run` em `saidas/inviab.log` (ou `saidas/validacao/inviab.log` em modo de validação). Os números correspondem à execução registrada. Sem esse registro, um deck sem resultados ou com resultados de uma versão anterior é resolvido em pasta temporária, usando as entradas atuais. O código de saída é 0 para atendimento integral, 2 quando há violações e 1 para erro ou valores indeterminados.
+
+## Escalonamento numérico do PL
+
+Em `config.json`, defina `HABILITA_ESCALONAMENTO_PL` como `true` para equilibrar o PL antes de cada chamada ao solver. O padrão é `false`. `FATOR_ESCALA_CUSTO_PL` define quantos reais correspondem a uma unidade monetária do solver. O valor padrão, 1000, mantém a unidade de mil reais usada pelo objetivo do SINCRO. Por exemplo, 5000 expressa o objetivo do solver em unidades de cinco mil reais.
+
+O SINCRO converte os custos e a FCF para a unidade escolhida. Em seguida, calcula o fator de cada coluna pelo inverso da média geométrica entre o menor e o maior coeficiente em módulo, considerando as entradas diferentes de zero. Repete o cálculo para cada linha da matriz já escalonada por coluna. O cálculo usa as restrições e folgas ativas de cada PL, inclusive quando elas mudam entre etapas.
+
+O despacho retorna às unidades físicas antes da medição de violações e da atualização de limites. Os relatórios usam o objetivo original, com os custos em reais ou mil reais conforme o campo, e os duais recuperados, incluindo o CMO em R$/MWh. Quando solicitados ao solver, os custos reduzidos também retornam às unidades do modelo. [Referência metodológica do Cobre](https://docs.cobre-rs.dev/math/lp-layout-and-scaling/)

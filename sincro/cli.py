@@ -10,13 +10,16 @@ def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="sincro", description="Executa estudos e consulta resultados do SINCRO."
     )
-    comandos = parser.add_subparsers(dest="comando", required=True, metavar="{-run,-validar,-deck,-converter,-view,-template}")
+    comandos = parser.add_subparsers(dest="comando", required=True, metavar="{-run,-validar,-checkout,-deck,-converter,-view,-template}")
     comandos.add_parser("template", prog="sincro -template", help="Gera deck_modelo.zip no diretório atual")
     run = comandos.add_parser("run", prog="sincro -run", help="Executa um deck SINCRO")
     run.add_argument("deck", type=Path, help="Pasta com config.json, entradas e sistema")
 
     validar = comandos.add_parser("validar", prog="sincro -validar", help="Verifica a consistência do deck")
     validar.add_argument("deck", type=Path, help="Pasta com config.json, entradas e sistema")
+
+    checkout = comandos.add_parser("checkout", prog="sincro -checkout", help="Confere restrições no despacho final por classe")
+    checkout.add_argument("deck", type=Path, help="Pasta com config.json, entradas e sistema")
 
     deck = comandos.add_parser("deck", prog="sincro -deck", help="Visualiza e edita as entradas do deck")
     deck.add_argument("caminho", type=Path, help="Pasta com config.json, entradas e sistema")
@@ -45,7 +48,7 @@ def main(argv=None):
     view.add_argument("--sem-navegador", action="store_true")
 
     argumentos = list(sys.argv[1:] if argv is None else argv)
-    if argumentos and argumentos[0] in ("-run", "-validar", "-deck", "-converter", "-view", "-template"):
+    if argumentos and argumentos[0] in ("-run", "-validar", "-checkout", "-deck", "-converter", "-view", "-template"):
         argumentos[0] = argumentos[0][1:]
     args = parser.parse_args(argumentos)
     try:
@@ -56,6 +59,9 @@ def main(argv=None):
         if args.comando == "validar":
             from sincro.validacao import validar
             return validar(args.deck)
+        if args.comando == "checkout":
+            from sincro.checkout import checkout as conferir_despacho
+            return conferir_despacho(args.deck)
         if args.comando == "template":
             from sincro.template import criar_template
 
