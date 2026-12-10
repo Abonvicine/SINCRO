@@ -48,18 +48,25 @@ def _definir_linha(r, inf, corpo, sup):
     r.set_value((inf, corpo, sup))
 
 
-def _chave_folga_fpha(r):
+def _chave_folga_compartilhada(r):
 
-    if r.parent_component().local_name != "limites_fpha":
-        return None
-
+    nome = r.parent_component().local_name
     indice = r.index()
 
-    if isinstance(indice, tuple) and len(indice) == 3:
+    if not isinstance(indice, tuple) or len(indice) != 3:
+        return None
+
+    if nome == "limites_fpha":
 
         u, k, t = indice
 
-        return u, t
+        return ("FPHA", u, t)
+
+    if nome in ("q_limits", "limite_ger_eng"):
+
+        u, i, t = indice
+
+        return ("ENGOLIMENTO", u, i, t)
 
     return None
 
@@ -80,7 +87,7 @@ def abrir_folgas(m, sistema, componentes=None):
     if componentes is None:
         componentes = m.component_objects(pyo.Constraint, active=True)
     parcelas = {True: [], False: []}
-    folgas_fpha = {}
+    folgas_compartilhadas = {}
 
     for componente in componentes:
         
@@ -110,31 +117,33 @@ def abrir_folgas(m, sistema, componentes=None):
             igualdade = r.equality
             peso = custo
 
-            if nome == "future_cost":
-                peso = 1000 * penalidades["FATOR_FOLGA_FISICA"]
-
-            chave_fpha = _chave_folga_fpha(r)
+            chave = _chave_folga_compartilhada(r)
 
             if (
-                chave_fpha is not None
+                chave is not None
                 and inferior is None
                 and superior is not None
             ):
 
                 positiva = 0
 
-                if chave_fpha not in folgas_fpha:
+                if chave not in folgas_compartilhadas:
 
                     negativa = m.folgas.add()
-                    folgas_fpha[chave_fpha] = negativa
+
+                    folgas_compartilhadas[chave] = negativa
+
                     parcelas[eh_fisica].append(peso * negativa)
 
                 else:
-                    negativa = folgas_fpha[chave_fpha]
+
+                    negativa = folgas_compartilhadas[chave]
+
             else:
 
                 positiva = m.folgas.add() if inferior is not None else 0
                 negativa = m.folgas.add() if superior is not None else 0
+
                 parcelas[eh_fisica].append(
                     peso * (positiva + negativa)
                 )
@@ -221,24 +230,31 @@ def aplicar_relaxacoes(m, registrar_ajuste, tolerancia=1e-7, manter_folgas=False
     # Identificar o hiperplano de maior violação
     # para cada folga compartilhada da FPHA.
 
-    maiores_violacoes_fpha = {}
+    # Identificar a maior violação de cada grupo
+    # de restrições com folga compartilhada.
+
+    maiores_violacoes = {}
 
     for r, inf, corpo, sup, _, _ in m.linhas_com_folga:
 
-        chave = _chave_folga_fpha(r)
+        chave = _chave_folga_compartilhada(r)
 
         if chave is None or inf is not None or sup is None:
             continue
 
-        excesso = max(0.0, pyo.value(corpo) - pyo.value(sup))
+        excesso = max(
+            0.0,
+            pyo.value(corpo) - pyo.value(sup)
+        )
 
         if excesso <= tolerancia:
             continue
 
-        anterior = maiores_violacoes_fpha.get(chave)
+        anterior = maiores_violacoes.get(chave)
 
         if anterior is None or excesso > anterior[0]:
-            maiores_violacoes_fpha[chave] = (excesso, r)
+
+            maiores_violacoes[chave] = (excesso, r)
 
     for r, inf, corpo, sup, igualdade, custo in m.linhas_com_folga:
 
@@ -252,11 +268,11 @@ def aplicar_relaxacoes(m, registrar_ajuste, tolerancia=1e-7, manter_folgas=False
             quantidade += 1
             limite = pyo.value(sup if desvio > 0 else inf)
 
-            chave_fpha = _chave_folga_fpha(r)
+            chave_fpha = _chave_folga_compartilhada(r)
 
             if (chave_fpha is not (None) and inf is (None) and sup is not (None)):
 
-                maior = maiores_violacoes_fpha.get(chave_fpha)
+                maior = maiores_violacoes.get(chave_fpha)
 
                 if maior is not None and maior[1] is not r:
                     custo = 0.0
