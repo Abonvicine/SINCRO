@@ -16,6 +16,7 @@
     "HABILITA_FOLGAS_ULTIMO_PL": false,
     "PROD_HIDR":"FPHA",
     "REUTILIZAR_CORTES_FPHA": true,
+    "HABILITA_REDUCAO_FPHA": true,
     "HABILITA_UNSI": true,
     "HABILITA_SAE": true,
     "HABILITA_EVAPORACAO": true,

@@ -2,6 +2,7 @@ from sincro.dados.alteracoes import hidro, vigente
 import hashlib
 import json
 import os
+from fractions import Fraction
 from itertools import combinations
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -130,6 +131,200 @@ def envoltoria(v, q, gh):
     planos[:, 0] = base[2] + escala[2] * planos[:, 0] - planos[:, 1:] @ base[:2]
     return planos
 
+def _resolver_pesos(diferencas, threads=None):
+
+    """Resolve o PL auxiliar de redundância."""
+
+    import highspy
+
+    escala = np.max(np.abs(diferencas), axis=0)
+    escala[escala == 0] = 1.0
+
+    d = diferencas / escala
+    n = len(d)
+
+    indices = np.arange(n, dtype=np.int32)
+
+    solver = highspy.Highs()
+
+    solver.setOptionValue("output_flag", False)
+    solver.setOptionValue("solver", "simplex")
+    solver.setOptionValue("parallel", "off")
+    solver.setOptionValue("primal_feasibility_tolerance", 1e-9)
+    solver.setOptionValue("dual_feasibility_tolerance", 1e-9)
+
+    if threads is not None:
+        solver.setOptionValue("threads", int(threads))
+
+    solver.addVars(
+        n,
+        np.zeros(n),
+        np.full(n, highspy.kHighsInf)
+    )
+
+    solver.changeColsCost(
+        n,
+        indices,
+        np.ascontiguousarray(d[:, 0])
+    )
+
+    solver.addRow(
+        1.0, 1.0, n, indices, np.ones(n)
+    )
+
+    for i in range(1, 4):
+
+        coef = d[:, i]
+        nz = np.flatnonzero(coef).astype(np.int32)
+
+        if len(nz):
+            solver.addRow(
+                0.0,
+                0.0,
+                len(nz),
+                nz,
+                np.ascontiguousarray(coef[nz])
+            )
+
+    status = solver.run()
+
+    if (
+        status == highspy.HighsStatus.kError
+        or solver.getModelStatus()
+        != highspy.HighsModelStatus.kOptimal
+    ):
+        return None
+
+    if solver.getObjectiveValue() > 1e-8:
+        return None
+
+    return np.asarray(
+        solver.getSolution().col_value,
+        dtype=float
+    )
+
+
+def _certificar(plano, outros, pesos):
+
+    """Certifica a redundância por aritmética racional."""
+
+    ids = np.flatnonzero(pesos > 1e-10)
+    n = len(ids)
+
+    if not 1 <= n <= 4:
+        return False
+
+    F = Fraction
+
+    matriz = [[F(1)] * n + [F(1)]]
+
+    for i in range(1, 4):
+
+        matriz.append(
+            [F(float(outros[j, i])) for j in ids]
+            + [F(float(plano[i]))]
+        )
+
+    # Eliminação de Gauss-Jordan.
+
+    for c in range(n):
+
+        pivo = next(
+            (r for r in range(c, 4) if matriz[r][c]),
+            None
+        )
+
+        if pivo is None:
+            return False
+
+        matriz[c], matriz[pivo] = matriz[pivo], matriz[c]
+
+        p = matriz[c][c]
+
+        matriz[c] = [x / p for x in matriz[c]]
+
+        for r in range(4):
+
+            if r != c:
+
+                p = matriz[r][c]
+
+                matriz[r] = [
+                    x - p * y
+                    for x, y in zip(matriz[r], matriz[c])
+                ]
+
+    if any(linha[-1] for linha in matriz[n:]):
+        return False
+
+    w = [matriz[i][-1] for i in range(n)]
+
+    if any(x < 0 for x in w) or sum(w) != 1:
+        return False
+
+    # Verifica a igualdade exata das inclinações.
+
+    for i in range(1, 4):
+
+        coeficiente = sum(
+            x * F(float(outros[j, i]))
+            for x, j in zip(w, ids)
+        )
+
+        if coeficiente != F(float(plano[i])):
+            return False
+
+    # Verifica a dominância do intercepto.
+
+    intercepto = sum(
+        x * F(float(outros[j, 0]))
+        for x, j in zip(w, ids)
+    )
+
+    return intercepto <= F(float(plano[0]))
+
+
+def reduzir_hiperplanos(planos, *, threads=None):
+
+    """Elimina hiperplanos comprovadamente redundantes."""
+
+    p = np.asarray(planos, dtype=float)
+
+    if (
+        p.ndim != 2
+        or p.shape[1] != 4
+        or not len(p)
+        or not np.all(np.isfinite(p))
+    ):
+        raise ValueError(
+            "FPHA: esperados hiperplanos finitos "
+            "com quatro coeficientes"
+        )
+
+    ativos = list(range(len(p)))
+
+    for k in range(len(p)):
+
+        if len(ativos) == 1:
+            break
+
+        outros = p[
+            [j for j in ativos if j != k]
+        ]
+
+        pesos = _resolver_pesos(
+            outros - p[k],
+            threads
+        )
+
+        if (
+            pesos is not None
+            and _certificar(p[k], outros, pesos)
+        ):
+            ativos.remove(k)
+
+    return p[ativos].tolist()
+
 def construir(d):
     if not d["grupos"]:
         return {"planos":[[0,0,0,0]], "qmax_grade":0, "produtividade_max":0}
@@ -217,8 +412,12 @@ def assinatura(obj):
     bruto = json.dumps(obj, ensure_ascii=True, sort_keys=True, allow_nan=False, separators=(",", ":"))
     return hashlib.sha256(bruto.encode()).hexdigest()
 
-def obter_cortes(dados, caminho, reutilizar, *, gravar=True):
-    versao = 4
+def obter_cortes(dados,caminho,reutilizar,*,gravar=True,reduzir=False,threads=None):
+    
+    if type(reduzir) is not bool:
+        raise ValueError("HABILITA_REDUCAO_FPHA deve ser 'true' ou 'false'.")
+    
+    versao = 5
     chave = assinatura([versao, dados])
     if reutilizar and caminho.exists():
         try:
@@ -229,6 +428,32 @@ def obter_cortes(dados, caminho, reutilizar, *, gravar=True):
         except (ValueError, KeyError, TypeError):
             pass
     usinas = {u: construir(d) for u, d in dados.items()}
+
+    if reduzir:
+
+        mensagem("ETAPA","FPHA: eliminando hiperplanos redundantes.")
+
+        originais = 0
+        restantes = 0
+
+        for item in usinas.values():
+
+            planos = item["planos"]
+
+            originais += len(planos)
+
+            item["planos"] = reduzir_hiperplanos(
+                planos,
+                threads=threads
+            )
+
+            restantes += len(item["planos"])
+
+        eliminados = originais - restantes
+        percentual = (100 * eliminados / originais if originais else 0.0)
+
+        mensagem("OK",f"FPHA: {eliminados} de {originais} "f"hiperplanos eliminados ({percentual:.2f}%).")
+
     if not gravar:
         return usinas
     cache = {"versao": versao, "entradas_sha256": chave, "cortes_sha256": assinatura(usinas),
@@ -256,9 +481,18 @@ def criar_fpha(m, sist):
                 m.dados_fph[chave] = dados_usina(m,sist,u,t)
             if datas:
                 m.chaves_fpha[u,t] = chave
-    cortes = obter_cortes(m.dados_fph, sist["arquivo_fpha"], sist["config"].get("REUTILIZAR_CORTES_FPHA", True),
-                         gravar=sist.get("gravar_cache_fpha", True))
+
+    cortes = obter_cortes(
+        m.dados_fph,
+        sist["arquivo_fpha"],
+        sist["config"].get("REUTILIZAR_CORTES_FPHA", True),
+        gravar=sist.get("gravar_cache_fpha", True),
+        reduzir=sist["config"].get("HABILITA_REDUCAO_FPHA", False),
+        threads=sist["config"].get("NUMERO_THREADS")
+    )
+
     m.cortes_fpha = cortes
+    
     if m.engolimento_por_cortes:
         m.potencia_efetiva_maq = pyo.Param(m.grupos_fpha, m.T, initialize=lambda m,u,i,t:
             potencia_efetiva(hidro(m,"PROD_ESP",u,t,m.prod[u]), hidro(m,f"QEF{i}",u,t,m.qef[u,i]),
