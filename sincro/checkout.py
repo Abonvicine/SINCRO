@@ -11,23 +11,71 @@ from sincro.terminal import mensagem
 
 
 def _classe(componente):
+
     nome = componente.local_name
+
     if getattr(componente, "classe_checkout", None):
         return componente.classe_checkout
+
     if nome == "volume_espera":
         return "Controle de cheias"
+
     if getattr(componente, "origem", None) == "hidr_res":
         return "Hidráulicas declaradas"
+
     if getattr(componente, "origem", None) == "elec_res":
         return "Elétricas declaradas"
-    if nome in ("potencia_fpha", "limite_grupo_fpha", "limites_fpha"):
+
+    if nome in (
+        "geracao_fpha",
+        "limite_grupo_fpha",
+        "limites_fpha"
+    ):
         return "FPHA"
+
+    if nome in (
+        "hydro_bal",
+        "vol_limits",
+        "hydro_target",
+        "q_limits",
+        "limite_ger_eng",
+        "b",
+        "minimo_bomba"
+    ):
+        return "Hidráulicas físicas e operativas"
+
+    if nome == "power_bal":
+        return "Balanço elétrico"
+
+    if nome in ("gt", "minimo_termico"):
+        return "Térmicas"
+
+    if nome == "ren":
+        return "Renováveis"
+
+    if nome in ("limite_volume_fcf", "future_cost"):
+        return "FCF"
+
+    if nome == "medicao_vert_turbina":
+        return "Medição de penalidades"
+
+    if nome in ("contrato", "rampas_contratos"):
+        return "Contratos"
+
+    if nome.startswith("sae_"):
+        return "Armazenamento SAE"
+
+    if componente.ctype is pyo.Var:
+        return "Limites de variáveis"
+
+    return nome
+    
     if nome in ("hydro_bal", "vol_limits", "hydro_target", "q_limits", "limite_ger_eng",
                 "limites_bomba", "minimo_bomba"):
         return "Hidráulicas físicas e operativas"
     if nome == "power_bal":
         return "Balanço elétrico"
-    if nome in ("minimo_termico", "gt_limits"):
+    if nome in ("gt", "minimo_termico"):
         return "Térmicas"
     if nome in ("limite_volume_fcf", "future_cost"):
         return "FCF"
@@ -35,6 +83,8 @@ def _classe(componente):
         return "Medição de penalidades"
     if nome in ("contrato", "rampas_contratos"):
         return "Contratos"
+    if nome == "ren":
+        return "Renováveis"
     if nome.startswith("sae_"):
         return "Armazenamento SAE"
     if componente.ctype is pyo.Var:

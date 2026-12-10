@@ -104,10 +104,7 @@ def create_operative_constraints(model, sist):
         if hasattr(m, "limite_eng_local") and (uhe, i) in m.grupos_fpha:
             return m.q_maq[uhe, i, t] <= m.limite_eng_local[uhe, i, t]
         limite = m.qmax_maq[uhe, i, t] if dinamico else hidro(m,f"QEF{i}",uhe,t,m.qef[uhe,i])
-        return pyo.inequality(0.0, m.q_maq[uhe, i, t], limite)
-
-    def termica(m, ute, t):
-        return m.gt[ute, t] <= m.disp_term[ute, t]
+        return m.q_maq[uhe, i, t] <= limite
 
     model.vol_limits = pyo.Constraint(model.uhe, model.T, rule=volume)
     tetos = sist.get("volume_espera", {})
@@ -120,5 +117,5 @@ def create_operative_constraints(model, sist):
     model.q_limits = pyo.Constraint(model.uhe, model.len_vec, model.T, rule=turbinamento)
     model.minimo_termico = pyo.Constraint(model.ute, model.T, rule=lambda m, u, t:
         m.gt[u, t] >= m.inflex_term[u, t] if m.inflex_term[u, t] > 0 else pyo.Constraint.Skip)
-    model.gt_limits = pyo.Constraint(model.ute, model.T, rule=termica)
+    
     return model

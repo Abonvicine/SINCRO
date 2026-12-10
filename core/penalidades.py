@@ -15,10 +15,7 @@ UNIDADES_RESTRICOES = {
     "q_limits": "vazao",
     "limite_ger_eng": "vazao",
     "limites_fpha": "energia",
-    "potencia_fpha": "energia",
     "limite_grupo_fpha": "energia",
-    "gt_limits": "energia",
-    "limites_bomba": "vazao",
 
     # Restrições operativas
     "hydro_target": "volume",
@@ -73,10 +70,7 @@ FATORES_RESTRICOES = {
     "q_limits": "FATOR_CAPACIDADE_FISICA",
     "limite_ger_eng": "FATOR_CAPACIDADE_FISICA",
     "limites_fpha": "FATOR_CAPACIDADE_FISICA",
-    "potencia_fpha": "FATOR_CAPACIDADE_FISICA",
     "limite_grupo_fpha": "FATOR_CAPACIDADE_FISICA",
-    "gt_limits": "FATOR_CAPACIDADE_FISICA",
-    "limites_bomba": "FATOR_CAPACIDADE_FISICA",
 }
 
 

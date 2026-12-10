@@ -60,13 +60,6 @@ def _chave_folga_compartilhada(r):
 
         return ("ENGOLIMENTO", u, i, t)
 
-    # Folgas compartilhadas de geração
-
-    if nome in ("potencia_fpha", "limite_grupo_fpha"):
-
-        u, i, t = indice
-
-        return ("GERACAO_GRUPO", u, i, t)
 
     return None
 
@@ -117,6 +110,28 @@ def abrir_folgas( m, sistema, componentes=None, *, referencias=None):
             igualdade = r.equality
             peso = custo
 
+            # Determina se a folga inferior é necessária.
+            folga_inferior = inferior is not None
+
+            if nome == "vol_limits" and folga_inferior:
+
+                v = m.v[r.index()]
+
+                if v.has_lb() and pyo.value(inferior) <= v.lb:
+                    folga_inferior = False
+
+            # Nos submercados reais, o déficit domina
+            # economicamente a folga de insuficiência.
+            if (
+                nome == "power_bal"
+                and igualdade
+                and hasattr(m, "df")
+                and r.index() in m.df
+                and m.df[r.index()].ub is None
+                and peso > penalidades["DEFICIT"]
+            ):
+                folga_inferior = False
+
             chave = _chave_folga_compartilhada(r)
 
             if (
@@ -141,7 +156,7 @@ def abrir_folgas( m, sistema, componentes=None, *, referencias=None):
 
             else:
 
-                positiva = m.folgas.add() if inferior is not None else 0
+                positiva = m.folgas.add() if folga_inferior else 0
                 negativa = m.folgas.add() if superior is not None else 0
 
                 parcelas[eh_fisica].append(
@@ -202,9 +217,15 @@ def verificar_viabilidade(m, tolerancia=1e-8):
         if desvio > tolerancia:
             violacoes.append((r.name, desvio))
             
-    if hasattr(m, "ren"):
+    # Verificação das disponibilidades físicas rígidas.
+    for nome in ("ren", "gt", "b", "geracao_fpha"):
 
-        for v in m.ren.values():
+        componente = getattr(m, nome, None)
+
+        if componente is None:
+            continue
+
+        for v in componente.values():
 
             valor = pyo.value(v)
 
@@ -296,7 +317,7 @@ def aplicar_relaxacoes(m, registrar_ajuste, tolerancia=1e-7, manter_folgas=False
 
             chave_fpha = _chave_folga_compartilhada(r)
 
-            if (chave_fpha is not (None) and inf is (None) and sup is not (None)):
+            if chave_fpha is not None and inf is None and sup is not None:
 
                 maior = maiores_violacoes.get(chave_fpha)
 

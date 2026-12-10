@@ -633,9 +633,28 @@ def criar_fpha(m, sist):
         m.medicao_vert_turbina = pyo.Constraint(m.grupos_fpha, m.T, rule=lambda m, u, i, t:
             m.vert_turbina[u,i,t] >= hidro(m,f"MAQ{i}",u,t,m.maq[u,i]) * m.q_maq[u,i,t]
             - (hidro(m,f"QEF{i}",u,t,m.qef[u,i]) / m.potencia_efetiva_maq[u,i,t]) * m.geracao_fpha[u,i,t] if m.potencia_efetiva_maq[u,i,t] else m.vert_turbina[u,i,t] == 0)
-    m.potencia_fpha = pyo.Constraint(m.grupos_fpha, m.T, rule=lambda m, u, i, t:
-        m.geracao_fpha[u, i, t] <= hidro(m,f"MAQ{i}",u,t,m.maq[u,i]) * (
-            m.potencia_efetiva_maq[u,i,t] if m.engolimento_por_cortes else hidro(m,f"POTEF{i}",u,t,m.potef[u,i])))
+    
+    # Capacidade física dos grupos geradores.
+    for u, i in m.grupos_fpha:
+
+        for t in m.T:
+
+            quantidade = hidro(
+                m, f"MAQ{i}", u, t, m.maq[u, i]
+            )
+
+            potencia = (
+                pyo.value(m.potencia_efetiva_maq[u, i, t])
+                if m.engolimento_por_cortes
+                else hidro(
+                    m, f"POTEF{i}", u, t, m.potef[u, i]
+                )
+            )
+
+            m.geracao_fpha[u, i, t].setub(
+                quantidade * potencia
+            )
+    
     m.limite_grupo_fpha = pyo.Constraint(m.grupos_fpha, m.T, rule=lambda m, u, i, t:
         m.geracao_fpha[u, i, t] <= cortes[m.chaves_fpha.get((u,t),str(u))]["produtividade_max"] * hidro(m,f"MAQ{i}",u,t,m.maq[u,i]) * m.q_maq[u, i, t])
 

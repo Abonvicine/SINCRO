@@ -52,7 +52,7 @@ def create_var(model, sist):
     model.s = pyo.Var(model.uhe, model.T, domain=dominio, bounds=(0, 99999))
     model.dv = pyo.Var(model.uhe, model.T, domain=dominio, bounds=(0, 0))
     model.b = pyo.Var(model.uhe, model.T, domain=dominio, bounds=(0, 0))
-    model.gt = pyo.Var(model.ute, model.T, domain=dominio)
+    model.gt = pyo.Var(model.ute, model.T, domain=dominio,bounds= lambda m, u, t: (0, pyo.value(m.disp_term[u, t])))
     model.itc = pyo.Var(model.flux, model.T, domain=dominio,
                         bounds=lambda m, i, j, t: (0, getattr(m, "limites_interc", {}).get((i,j,t), m.cap_interc[i,j])))
     model.df = pyo.Var(model.real, model.T, domain=dominio)
@@ -69,9 +69,10 @@ def create_var(model, sist):
             model.dv[uhe, hora].setub(dados.get("QDESMAX") if dados["DESVIO"] else 0)
     for uhe in sist["bomb"]:
         for hora in model.T:
-            model.b[uhe, hora].setub(None)
-    model.limites_bomba = pyo.Constraint(model.conj_uhe_bomb, model.T, rule=lambda m, u, t:
-        m.b[u, t] <= sist["bomb"][u]["QMAX"])
+
+            model.b[uhe, hora].setub(
+                sist["bomb"][uhe]["QMAX"]
+            )
     model.minimo_bomba = pyo.Constraint(model.conj_uhe_bomb, model.T, rule=lambda m, u, t:
         m.b[u, t] >= sist["bomb"][u]["QMIN"] if sist["bomb"][u]["QMIN"] > 0 else pyo.Constraint.Skip)
 

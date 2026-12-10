@@ -52,58 +52,271 @@ def caso():
 
 class CicloRelaxacaoTest(unittest.TestCase):
 
-    def test_folgas_compartilhadas_geracao_grupo(self):
+    def test_deficit_substitui_folga_eletrica(self):
+
+        cenarios = [
+            # Geracao, demanda, fator, deficit,
+            # folgas esperadas, penalidade fisica.
+
+            (5, 10, 50, 5, 3, 0),
+            (15, 10, 50, 0, 3, 2500),
+            (15, 10, 1, 0, 4, 50),
+        ]
+
+        for (
+            geracao,
+            demanda,
+            fator,
+            deficit,
+            numero_folgas,
+            penalidade
+        ) in cenarios:
+
+            with self.subTest(
+                geracao=geracao,
+                demanda=demanda,
+                fator=fator
+            ):
+
+                m = pyo.ConcreteModel()
+
+                m.df = pyo.Var(
+                    [(1, 1)],
+                    domain=pyo.NonNegativeReals
+                )
+
+                m.x = pyo.Var(
+                    bounds=(geracao, geracao)
+                )
+
+                m.power_bal = pyo.Constraint(
+                    [(1, 1), (11, 1)],
+                    rule=lambda m, s, t:
+                        m.x + m.df[s, t] == demanda
+                        if s == 1
+                        else m.x == geracao
+                )
+
+                m.pen_fisica = pyo.Expression(expr=0)
+                m.pen_slack = pyo.Expression(expr=0)
+
+                m.obj = pyo.Objective(
+                    expr=(
+                        10 * m.df[1, 1]
+                        + m.pen_fisica
+                        + m.pen_slack
+                    ) / 1000
+                )
+
+                sistema = {
+                    "penalidades": {
+                        "DEFICIT": 10,
+                        "FATOR_BALANCO_ELETRICO": fator,
+                    }
+                }
+
+                abrir_folgas(m, sistema)
+
+                self.assertEqual(
+                    len(m.folgas),
+                    numero_folgas
+                )
+
+                resultado = Highs().solve(m)
+
+                self.assertEqual(
+                    resultado.termination_condition.name,
+                    "optimal"
+                )
+
+                self.assertAlmostEqual(
+                    pyo.value(m.df[1, 1]),
+                    deficit
+                )
+
+                self.assertAlmostEqual(
+                    pyo.value(m.pen_fisica),
+                    penalidade
+                )
+
+                ajustes = []
+
+                quantidade = aplicar_relaxacoes(
+                    m,
+                    lambda *args: ajustes.append(args)
+                )
+
+                self.assertEqual(
+                    quantidade,
+                    int(penalidade > 0)
+                )
+
+                self.assertFalse(
+                    hasattr(m, "folgas")
+                )
+
+                resultado = Highs().solve(m)
+
+                self.assertEqual(
+                    resultado.termination_condition.name,
+                    "optimal"
+                )
+
+    def test_folgas_inferiores_volume_redundantes(self):
 
         m = pyo.ConcreteModel()
 
-        indices = [
-            (1, 1, 1),
-            (1, 1, 2),
-            (1, 2, 1),
-        ]
-
-        m.geracao_fpha = pyo.Var(
-            indices,
-            bounds=(10, 10)
+        m.v = pyo.Var(
+            [1, 2],
+            domain=pyo.NonNegativeReals
         )
 
-        m.q_maq = pyo.Var(
-            indices,
-            bounds=(2, 2)
-        )
+        m.v[1].setub(0)
+        m.v[2].setub(4)
 
-        potencia = {
-            (1, 1, 1): 7,
-            (1, 1, 2): 9,
-            (1, 2, 1): 8,
+        minimos = {
+            1: 0,
+            2: 10,
         }
 
-        produtividade = {
-            (1, 1, 1): 4,
-            (1, 1, 2): 6,
-            (1, 2, 1): 3,
-        }
-
-        m.potencia_fpha = pyo.Constraint(
-            indices,
-            rule=lambda m, u, i, t:
-                m.geracao_fpha[u, i, t]
-                <= potencia[u, i, t]
-        )
-
-        m.limite_grupo_fpha = pyo.Constraint(
-            indices,
-            rule=lambda m, u, i, t:
-                m.geracao_fpha[u, i, t]
-                <= produtividade[u, i, t]
-                * m.q_maq[u, i, t]
+        m.vol_limits = pyo.Constraint(
+            [1, 2],
+            rule=lambda m, u: (
+                minimos[u],
+                m.v[u],
+                100
+            )
         )
 
         m.pen_fisica = pyo.Expression(expr=0)
         m.pen_slack = pyo.Expression(expr=0)
 
         m.obj = pyo.Objective(
-            expr=(m.pen_fisica + m.pen_slack) / 1000
+            expr=(
+                m.pen_fisica
+                + m.pen_slack
+            ) / 1000
+        )
+
+        sistema = {
+            "penalidades": {
+                "DEFICIT": 10,
+            }
+        }
+
+        referencias = calcular_referencias(
+            sistema["penalidades"],
+            1.0
+        )
+
+        abrir_folgas(
+            m,
+            sistema,
+            referencias=referencias
+        )
+
+        # UHE 1: somente folga superior.
+        # UHE 2: folgas inferior e superior.
+
+        self.assertEqual(len(m.folgas), 3)
+
+        resultado = Highs().solve(m)
+
+        self.assertEqual(
+            resultado.termination_condition.name,
+            "optimal"
+        )
+
+        self.assertAlmostEqual(
+            pyo.value(m.v[1]),
+            0
+        )
+
+        self.assertAlmostEqual(
+            pyo.value(m.v[2]),
+            4
+        )
+
+        self.assertEqual(
+            sorted(
+                round(pyo.value(v), 6)
+                for v in m.folgas.values()
+            ),
+            [0, 0, 6]
+        )
+
+        penalidade_esperada = (
+            6 * referencias["volume"] * 10
+        )
+
+        self.assertAlmostEqual(
+            pyo.value(m.pen_fisica),
+            penalidade_esperada,
+            places=5
+        )
+
+        ajustes = []
+
+        quantidade = aplicar_relaxacoes(
+            m,
+            lambda *args: ajustes.append(args)
+        )
+
+        self.assertEqual(quantidade, 1)
+
+        self.assertEqual(len(ajustes), 1)
+
+        self.assertAlmostEqual(
+            m.vol_limits[1].lb,
+            0
+        )
+
+        self.assertAlmostEqual(
+            m.vol_limits[2].lb,
+            4
+        )
+
+        self.assertFalse(hasattr(m, "folgas"))
+
+        resultado = Highs().solve(m)
+
+        self.assertEqual(
+            resultado.termination_condition.name,
+            "optimal"
+        )
+
+    def test_capacidade_rigida_geracao_grupo(self):
+
+        m = pyo.ConcreteModel()
+
+        indice = (1, 1, 1)
+
+        m.geracao_fpha = pyo.Var(
+            [indice],
+            bounds=(0, 7)
+        )
+
+        m.q_maq = pyo.Var(
+            [indice],
+            bounds=(2, 2)
+        )
+
+        m.limite_grupo_fpha = pyo.Constraint(
+            [indice],
+            rule=lambda m, u, i, t:
+                m.geracao_fpha[u, i, t]
+                <= 2 * m.q_maq[u, i, t]
+        )
+
+        m.pen_fisica = pyo.Expression(expr=0)
+        m.pen_slack = pyo.Expression(expr=0)
+
+        m.obj = pyo.Objective(
+            expr=(
+                -1000 * m.geracao_fpha[indice]
+                + m.pen_fisica
+                + m.pen_slack
+            ) / 1000
         )
 
         sistema = {
@@ -115,52 +328,66 @@ class CicloRelaxacaoTest(unittest.TestCase):
 
         abrir_folgas(m, sistema)
 
-        # Seis restrições e apenas três folgas.
-        self.assertEqual(len(m.folgas), 3)
+        self.assertEqual(len(m.folgas), 1)
 
-        solver = execucao.HighsDespacho()
+        solver = Highs()
+
+        resultado = solver.solve(m)
 
         self.assertEqual(
-            execucao._solucionar(
-                solver, m, "simplex", io.StringIO()
-            ),
+            resultado.termination_condition.name,
             "optimal"
         )
 
-        # Violações máximas: 3, 1 e 4 MW.
-        self.assertAlmostEqual(pyo.value(m.pen_fisica), 800)
+        self.assertAlmostEqual(
+            pyo.value(m.geracao_fpha[indice]),
+            7
+        )
 
-        self.assertEqual(
-            sorted(pyo.value(v) for v in m.folgas.values()),
-            [1, 3, 4]
+        self.assertAlmostEqual(
+            pyo.value(m.pen_fisica),
+            300
+        )
+
+        self.assertAlmostEqual(
+            pyo.value(m.folgas[1]),
+            3
         )
 
         ajustes = []
 
         quantidade = aplicar_relaxacoes(
             m,
-            lambda r, d, c, lim, ajustado:
-                ajustes.append((d, c))
+            lambda *args: ajustes.append(args)
         )
 
-        self.assertEqual(quantidade, 5)
+        self.assertEqual(quantidade, 1)
 
-        # Penalização sem dupla contagem.
-        self.assertAlmostEqual(
-            sum(abs(d) * c for d, c in ajustes),
-            800
+        self.assertEqual(len(ajustes), 1)
+
+        self.assertEqual(
+            m.geracao_fpha[indice].ub,
+            7
         )
 
         self.assertFalse(hasattr(m, "folgas"))
 
+        resultado = solver.solve(m)
+
         self.assertEqual(
-            execucao._solucionar(
-                solver, m, "simplex", io.StringIO()
-            ),
+            resultado.termination_condition.name,
             "optimal"
         )
 
-        self.assertAlmostEqual(pyo.value(m.obj), 0)
+        self.assertAlmostEqual(
+            pyo.value(m.geracao_fpha[indice]),
+            7
+        )
+
+        self.assertAlmostEqual(
+            pyo.value(m.pen_fisica),
+            0
+        )
 
     def test_folgas_compartilhadas_engolimento(self):
 

@@ -202,22 +202,28 @@ class PenalidadesTest(unittest.TestCase):
         componentes = {
             "hydro_bal": "volume",
             "power_bal": "energia",
+            "vol_limits": "volume",
             "q_limits": "vazao",
+            "limite_ger_eng": "vazao",
             "limites_fpha": "energia",
+            "limite_grupo_fpha": "energia",
             "hydro_target": "volume",
-            "limites_bomba": "vazao",
+            "minimo_termico": "energia",
+            "minimo_bomba": "vazao",
         }
 
         for nome, unidade in componentes.items():
 
-            componente = SimpleNamespace(
-                local_name=nome
-            )
+            with self.subTest(nome=nome):
 
-            self.assertEqual(
-                unidade_restricao(componente),
-                unidade
-            )
+                componente = SimpleNamespace(
+                    local_name=nome
+                )
+
+                self.assertEqual(
+                    unidade_restricao(componente),
+                    unidade
+                )
 
         declarada = SimpleNamespace(
             local_name="RH_100",
@@ -228,6 +234,7 @@ class PenalidadesTest(unittest.TestCase):
             unidade_restricao(declarada),
             "vazao"
         )
+
     def test_hierarquia_penalidades(self):
 
         penalidades = {
@@ -246,9 +253,7 @@ class PenalidadesTest(unittest.TestCase):
             "q_limits": 225000,
             "limite_ger_eng": 225000,
             "limites_fpha": 90000,
-            "potencia_fpha": 90000,
             "limite_grupo_fpha": 90000,
-            "gt_limits": 90000,
             "minimo_termico": 9000,
             "minimo_bomba": 22500,
         }
