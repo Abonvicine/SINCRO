@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sincro"
-version = "0.1.0"
+version = "0.2.0"
 description = "Simulador Individualizado e Cronológico da Operação do Sistema Interligado Nacional"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -45,7 +45,7 @@ dependencies = [
     "idecomp>=1.8.2,<2",
     "idessem>=1.1.1,<2",
     "pyomo",
-    "highspy==1.16.0",
+    "highspy[extras]==1.16.0",
     "numpy",
     "pandas",
     "pyyaml",

@@ -6,8 +6,8 @@ authors:
   - family-names: Bonvicine
     given-names: Angelo
     orcid: "https://orcid.org/0009-0006-1376-786X"
-version: "0.1.0"
-date-released: "2026-12-03"
+version: "0.2.0"
+date-released: "2026-12-10"
 license: Apache-2.0
 repository-code: "https://github.com/Abonvicine/SINCRO"
 url: "https://pypi.org/project/sincro/"
