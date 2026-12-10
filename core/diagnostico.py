@@ -56,17 +56,29 @@ def _chave_folga_compartilhada(r):
     if not isinstance(indice, tuple) or len(indice) != 3:
         return None
 
+    # Folgas compartilhadas de FPHA
+
     if nome == "limites_fpha":
 
         u, k, t = indice
 
         return ("FPHA", u, t)
 
+    # Folgas compartilhadas de engolimento
+
     if nome in ("q_limits", "limite_ger_eng"):
 
         u, i, t = indice
 
         return ("ENGOLIMENTO", u, i, t)
+
+    # Folgas compartilhadas de geração
+
+    if nome in ("potencia_fpha", "limite_grupo_fpha"):
+
+        u, i, t = indice
+
+        return ("GERACAO_GRUPO", u, i, t)
 
     return None
 
