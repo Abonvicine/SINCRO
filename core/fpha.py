@@ -10,6 +10,7 @@ import numpy as np
 import pyomo.environ as pyo
 from .jusante import cota_canal, nivel_reservatorio_jusante, volume_medio
 from sincro.terminal import mensagem
+from pyomo.common.tee import capture_output
 
 """Hiperplanos da função de produção hidrelétrica"""
 
@@ -145,9 +146,11 @@ def _resolver_pesos(diferencas, threads=None):
 
     indices = np.arange(n, dtype=np.int32)
 
-    solver = highspy.Highs()
-
-    solver.setOptionValue("output_flag", False)
+    with capture_output(capture_fd=True):
+        solver = highspy.Highs()
+        solver.setOptionValue("output_flag", False)
+        
+    solver.setOptionValue("log_to_console", False)
     solver.setOptionValue("solver", "simplex")
     solver.setOptionValue("parallel", "off")
     solver.setOptionValue("primal_feasibility_tolerance", 1e-9)
@@ -325,6 +328,107 @@ def reduzir_hiperplanos(planos, *, threads=None):
 
     return p[ativos].tolist()
 
+def reduzir_hiperplanos_semelhantes(planos, limites, tolerancia_mw):
+    """Redução por dominância aproximada no domínio rígido (V, Q, L).
+
+    Cada plano original deve possuir pelo menos um representante final
+    cuja diferença máxima em MW não exceda a tolerância. None representa
+    um extremo ilimitado. A certificação usa os coeficientes binários
+    exatos, evitando aceitar diferenças de inclinação em eixos ilimitados.
+    """
+    p = np.asarray(planos, dtype=float)
+    if (p.ndim != 2 or p.shape[1] != 4 or not len(p)
+            or not np.all(np.isfinite(p))):
+        raise ValueError("FPHA: esperados hiperplanos finitos com quatro coeficientes")
+    if (isinstance(tolerancia_mw, (bool, np.bool_))
+            or not isinstance(tolerancia_mw, (int, float, np.integer, np.floating))
+            or not np.isfinite(tolerancia_mw) or tolerancia_mw < 0):
+        raise ValueError("FPHA: tolerância em MW deve ser finita e não negativa")
+    if len(limites) != 3:
+        raise ValueError("FPHA: esperados limites de volume, turbinamento e lateral")
+    F = Fraction
+    caixa = []
+    for inferior, superior in limites:
+        if any(x is not None and not np.isfinite(x) for x in (inferior, superior)):
+            raise ValueError("FPHA: use None para extremos ilimitados")
+        if inferior is not None and superior is not None and inferior > superior:
+            raise ValueError("FPHA: limites invertidos")
+        caixa.append(tuple(None if x is None else F(float(x))
+                           for x in (inferior, superior)))
+
+    if tolerancia_mw == 0 or len(p) == 1:
+        return p.tolist()
+
+    tol = F(float(tolerancia_mw))
+    exatos = [[F(float(x)) for x in plano] for plano in p]
+    n = len(p)
+    cobre = np.eye(n, dtype=bool)
+
+    # cobre[i,j]: o plano j pode representar o plano original i.
+    for i, a in enumerate(exatos):
+        for j, b in enumerate(exatos):
+            if i == j:
+                continue
+            maximo = b[0] - a[0]
+            for ai, bi, (lo, hi) in zip(a[1:], b[1:], caixa):
+                delta = bi - ai
+                if delta == 0:
+                    continue
+                extremo = hi if delta > 0 else lo
+                if extremo is None:
+                    break
+                maximo += delta * extremo
+            else:
+                cobre[i, j] = maximo <= tol
+
+    # Nunca permite que uma cadeia de eliminações acumule erros:
+    # toda linha original continua coberta por algum plano remanescente.
+    ativos = np.ones(n, dtype=bool)
+    cobertura = cobre.sum(axis=1)
+    for j in range(n):
+        if np.all(cobertura - cobre[:, j] >= 1):
+            ativos[j] = False
+            cobertura -= cobre[:, j]
+
+    return p[ativos].tolist()
+
+
+def _limites_reducao_fpha(m):
+    """Caixa envolvente por vigência, a partir dos limites das variáveis."""
+    from pyomo.contrib.fbbt.fbbt import compute_bounds_on_expr
+
+    limites = {}
+
+    def extremo(x):
+        return None if x is None or not np.isfinite(x) else float(x)
+
+    for u in m.uhe_fpha:
+        for t in m.T:
+            chave = m.chaves_fpha.get((u, t), str(u))
+            atual = [[extremo(x) for x in compute_bounds_on_expr(expr, ignore_fixed=True)]
+                     for expr in (m.volume_medio_fpha[u, t],
+                                  m.u[u, t], m.qlat_fpha[u, t])]
+            if chave not in limites:
+                limites[chave] = atual
+                continue
+            anterior = limites[chave]
+            for i, (lo, hi) in enumerate(atual):
+                a, b = anterior[i]
+                anterior[i] = [
+                    None if a is None or lo is None else min(a, lo),
+                    None if b is None or hi is None else max(b, hi),
+                ]
+    return limites
+
+
+def _validar_tolerancia_fpha(tolerancia_pct):
+    if (isinstance(tolerancia_pct, (bool, np.bool_))
+            or not isinstance(tolerancia_pct, (int, float, np.integer, np.floating))
+            or not np.isfinite(tolerancia_pct) or not 0 <= tolerancia_pct <= 100):
+        raise ValueError("TOL_REDUCAO_FPHA_PCT deve estar entre 0 e 100.")
+    return float(tolerancia_pct)
+
+
 def construir(d):
     if not d["grupos"]:
         return {"planos":[[0,0,0,0]], "qmax_grade":0, "produtividade_max":0}
@@ -412,13 +516,20 @@ def assinatura(obj):
     bruto = json.dumps(obj, ensure_ascii=True, sort_keys=True, allow_nan=False, separators=(",", ":"))
     return hashlib.sha256(bruto.encode()).hexdigest()
 
-def obter_cortes(dados,caminho,reutilizar,*,gravar=True,reduzir=False,threads=None):
+def obter_cortes(dados, caminho, reutilizar, *, gravar=True, reduzir=False,
+                 threads=None, tolerancia_pct=0.0, limites=None):
     
     if type(reduzir) is not bool:
         raise ValueError("HABILITA_REDUCAO_FPHA deve ser 'true' ou 'false'.")
     
-    versao = 5
-    chave = assinatura([versao, dados])
+    tolerancia_pct = _validar_tolerancia_fpha(tolerancia_pct)
+    aproximar = reduzir and tolerancia_pct > 0
+    if aproximar and (limites is None or set(limites) != set(dados)):
+        raise ValueError("FPHA: limites rígidos ausentes para uma ou mais vigências.")
+
+    versao = 6
+    chave = assinatura([versao, dados, reduzir, tolerancia_pct,
+                        limites if aproximar else None])
     if reutilizar and caminho.exists():
         try:
             cache = json.loads(caminho.read_text(encoding="utf8"))
@@ -434,25 +545,31 @@ def obter_cortes(dados,caminho,reutilizar,*,gravar=True,reduzir=False,threads=No
         mensagem("ETAPA","FPHA: eliminando hiperplanos redundantes.")
 
         originais = 0
+        apos_exata = 0
         restantes = 0
 
-        for item in usinas.values():
-
+        for chave_uhe, item in usinas.items():
             planos = item["planos"]
-
             originais += len(planos)
+            planos = reduzir_hiperplanos(planos, threads=threads)
+            apos_exata += len(planos)
 
-            item["planos"] = reduzir_hiperplanos(
-                planos,
-                threads=threads
-            )
+            if aproximar:
+                potencia_nominal = sum(n * p for n, q, h, p in dados[chave_uhe]["grupos"])
+                tolerancia_mw = float(potencia_nominal * tolerancia_pct / 100)
+                planos = reduzir_hiperplanos_semelhantes(
+                    planos, limites[chave_uhe], tolerancia_mw)
+                item["tolerancia_reducao_mw"] = tolerancia_mw
+                item["limites_reducao"] = [list(par) for par in limites[chave_uhe]]
 
-            restantes += len(item["planos"])
+            item["planos"] = planos
+            restantes += len(planos)
 
         eliminados = originais - restantes
-        percentual = (100 * eliminados / originais if originais else 0.0)
-
-        mensagem("OK",f"FPHA: {eliminados} de {originais} "f"hiperplanos eliminados ({percentual:.2f}%).")
+        percentual = 100 * eliminados / originais if originais else 0.0
+        mensagem("OK", f"FPHA: {eliminados} de {originais} hiperplanos eliminados "
+                 f"({percentual:.2f}%; exatos: {originais - apos_exata}; "
+                 f"aproximados: {apos_exata - restantes}).")
 
     if not gravar:
         return usinas
@@ -482,17 +599,30 @@ def criar_fpha(m, sist):
             if datas:
                 m.chaves_fpha[u,t] = chave
 
+    def volume(m, u, t):
+        anterior = m.v_util[u] + m.volmin[u] if t == m.T.first() else m.v[u, m.T.prev(t)]
+        return (anterior + m.v[u, t]) / 2
+    m.volume_medio_fpha = pyo.Expression(m.uhe_fpha, m.T, rule=volume)
+
+    reduzir = sist["config"].get("HABILITA_REDUCAO_FPHA", False)
+    tolerancia_pct = _validar_tolerancia_fpha(
+        sist["config"].get("TOL_REDUCAO_FPHA_PCT", 0.0))
+    limites = (_limites_reducao_fpha(m)
+               if reduzir and tolerancia_pct > 0 else None)
+
     cortes = obter_cortes(
         m.dados_fph,
         sist["arquivo_fpha"],
         sist["config"].get("REUTILIZAR_CORTES_FPHA", True),
         gravar=sist.get("gravar_cache_fpha", True),
-        reduzir=sist["config"].get("HABILITA_REDUCAO_FPHA", False),
-        threads=sist["config"].get("NUMERO_THREADS")
+        reduzir=reduzir,
+        threads=sist["config"].get("NUMERO_THREADS"),
+        tolerancia_pct=tolerancia_pct,
+        limites=limites
     )
 
     m.cortes_fpha = cortes
-    
+
     if m.engolimento_por_cortes:
         m.potencia_efetiva_maq = pyo.Param(m.grupos_fpha, m.T, initialize=lambda m,u,i,t:
             potencia_efetiva(hidro(m,"PROD_ESP",u,t,m.prod[u]), hidro(m,f"QEF{i}",u,t,m.qef[u,i]),
@@ -508,11 +638,6 @@ def criar_fpha(m, sist):
             m.potencia_efetiva_maq[u,i,t] if m.engolimento_por_cortes else hidro(m,f"POTEF{i}",u,t,m.potef[u,i])))
     m.limite_grupo_fpha = pyo.Constraint(m.grupos_fpha, m.T, rule=lambda m, u, i, t:
         m.geracao_fpha[u, i, t] <= cortes[m.chaves_fpha.get((u,t),str(u))]["produtividade_max"] * hidro(m,f"MAQ{i}",u,t,m.maq[u,i]) * m.q_maq[u, i, t])
-
-    def volume(m, u, t):
-        anterior = m.v_util[u] + m.volmin[u] if t == m.T.first() else m.v[u, m.T.prev(t)]
-        return (anterior + m.v[u, t]) / 2
-    m.volume_medio_fpha = pyo.Expression(m.uhe_fpha, m.T, rule=volume)
 
     def corte(m, u, k, t):
         planos = cortes[m.chaves_fpha.get((u,t),str(u))]["planos"]

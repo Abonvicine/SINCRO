@@ -5,10 +5,81 @@ from unittest.mock import patch
 
 import highspy
 import pyomo.environ as pyo
-from sincro.execucao.modos_execucao import HighsDespacho, _criar_solver, _parametros_execucao, _solucionar, _verificar_gpu_nvidia
-
+from sincro.execucao.modos_execucao import HighsDespacho, _criar_solver, _parametros_execucao, _solucionar, _verificar_gpu_nvidia, _configurar_crossover
 
 class PartidaPLTest(unittest.TestCase):
+
+    def test_crossover_por_pl(self):
+
+        config = {
+            "SEQUENCIA_EXECUCAO": "DIRETO",
+            "HABILITA_CROSSOVER": [False, True]
+        }
+
+        self.assertEqual(
+            _configurar_crossover(config),
+            [False, True]
+        )
+
+        config["SEQUENCIA_EXECUCAO"] = "SEQUENCIAL"
+        config["HABILITA_CROSSOVER"] = [
+            False, False, False, True
+        ]
+
+        self.assertEqual(
+            _configurar_crossover(config),
+            [False, False, False, True]
+        )
+
+
+    def test_crossover_booleano(self):
+
+        for ativo in (True, False):
+
+            config = {
+                "SEQUENCIA_EXECUCAO": "DIRETO",
+                "HABILITA_CROSSOVER": ativo
+            }
+
+            self.assertEqual(
+                _configurar_crossover(config),
+                [ativo, ativo]
+            )
+
+
+    def test_crossover_com_folgas(self):
+
+        config = {
+            "SEQUENCIA_EXECUCAO": "DIRETO",
+            "HABILITA_FOLGAS_ULTIMO_PL": True,
+            "HABILITA_CROSSOVER": [False]
+        }
+
+        self.assertEqual(
+            _configurar_crossover(config),
+            [False]
+        )
+
+
+    def test_crossover_invalido(self):
+
+        for crossover in (
+            [],
+            [True],
+            [False, True, True],
+            [0, 1],
+            "true"
+        ):
+
+            with self.subTest(crossover=crossover):
+
+                config = {
+                    "SEQUENCIA_EXECUCAO": "DIRETO",
+                    "HABILITA_CROSSOVER": crossover
+                }
+
+                with self.assertRaises(ValueError):
+                    _configurar_crossover(config)
     def test_selecao_gpu_nvidia(self):
         config = {"SOLVER": "appsi_highs", "METODO_LP": "gpu_nvidia", "NUMERO_THREADS": 0, "HABILITA_CROSSOVER": True,
                   "TOL_VIABILIDADE_PRIMAL": 1e-7, "TOL_VIABILIDADE_DUAL": 1e-7, "GAP_CONVERGENCIA": 0.001}
@@ -71,7 +142,7 @@ class PartidaPLTest(unittest.TestCase):
         m = pyo.ConcreteModel()
         log = io.StringIO()
         solver = _criar_solver({"SOLVER": "appsi_highs", "NUMERO_THREADS": 0, "HABILITA_CROSSOVER": True}, log)
-        self.assertEqual(solver.highs_options["run_crossover"], "choose")
+        self.assertEqual(solver.highs_options["run_crossover"], "on")
         falha = SimpleNamespace(termination_condition=SimpleNamespace(name="unknown"))
         with patch.object(solver, "solve", return_value=falha) as resolver:
             self.assertEqual(_solucionar(solver, m, "hipo", log), "unknown")

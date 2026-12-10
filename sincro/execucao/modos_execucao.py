@@ -219,6 +219,39 @@ def _atualizar_engolimento(m, novos):
             limite = (m.qmax_maq[chave].value + limite) / 2
         m.qmax_maq[chave] = limite
 
+def _configurar_crossover(config):
+
+    direto = (
+        config.get("SEQUENCIA_EXECUCAO", "SEQUENCIAL")
+        == "DIRETO"
+    )
+
+    manter_folgas = config.get(
+        "HABILITA_FOLGAS_ULTIMO_PL", False
+    )
+
+    numero_pls = 1 if direto else 3
+
+    if not manter_folgas:
+        numero_pls += 1
+
+    crossover = config.get("HABILITA_CROSSOVER", True)
+
+    # Compatibilidade com decks antigos.
+    if type(crossover) is bool:
+        return [crossover] * numero_pls
+
+    if (
+        not isinstance(crossover, list)
+        or len(crossover) != numero_pls
+        or any(type(v) is not bool for v in crossover)
+    ):
+        raise ValueError(
+            "HABILITA_CROSSOVER deve ser um booleano "
+            f"ou uma lista de {numero_pls} booleanos."
+        )
+
+    return crossover.copy()
 
 def _criar_solver(config, highs):
     
@@ -253,7 +286,7 @@ def _criar_solver(config, highs):
     opcoes["threads"] = config["NUMERO_THREADS"]
     opcoes["presolve"] = "choose"
     opcoes["parallel"] = "choose"
-    opcoes["run_crossover"] = ("choose" if config["HABILITA_CROSSOVER"] else "off")
+    opcoes["run_crossover"] = ("on" if _configurar_crossover(config)[0] else "off")
     
     if hasattr(solver, "update_config"):
         solver.update_config.treat_fixed_vars_as_params = False
@@ -295,7 +328,9 @@ def _parametros_execucao(config):
     
     if type(config.get("HABILITA_FOLGAS_ULTIMO_PL", False)) is not bool:
         raise ValueError("HABILITA_FOLGAS_ULTIMO_PL deve ser true ou false")
-    
+
+    _configurar_crossover(config)
+
     metodo = config.get("METODO_LP", "hipo")
 
     if metodo not in ("choose", "ipm","ipx", "simplex", "hipo", "gpu_nvidia"):
@@ -388,6 +423,7 @@ def _resolver(sistema, saidas, highs, inviabilidades, *, apenas_checkout=False):
             componente.deactivate()
 
     solver = _criar_solver(config, highs)
+    crossover = _configurar_crossover(config)
     ajustes = 0
     manter_folgas = config.get("HABILITA_FOLGAS_ULTIMO_PL", False)
     etapas = ("completo_com_folgas",) if direto else ("fisicas", "eletricas", "hidraulicas")
@@ -424,7 +460,19 @@ def _resolver(sistema, saidas, highs, inviabilidades, *, apenas_checkout=False):
 
             abrir_folgas(m, sistema, grupos[numero])
 
-        print(f"Iniciando solução com {metodo}.", file=highs, flush=True)
+        habilita_crossover = crossover[numero - 1]
+
+        _opcoes(solver)["run_crossover"] = (
+            "on" if habilita_crossover else "off"
+        )
+
+        print(
+            f"Iniciando solução com {metodo}. "
+            f"Crossover: "
+            f"{'habilitado' if habilita_crossover else 'desabilitado'}.",
+            file=highs,
+            flush=True
+        )
         
         m.ultimo_pl = numero == len(etapas)
         status = _solucionar(solver, m, metodo, highs)

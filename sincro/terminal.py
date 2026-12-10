@@ -48,14 +48,30 @@ def cabecalho(config, saidas):
     campo("Período configurado", f"{config['PER_INI']} a {config['PER_FIM']}")
     campo("Solver", f"{config['SOLVER']}  |  PL: {config.get('METODO_LP', 'hipo')}  |  Threads: {config['NUMERO_THREADS']}")
     campo("Gap de convergência", config["GAP_CONVERGENCIA"])
+    crossover = config.get("HABILITA_CROSSOVER", True)
+
+    if isinstance(crossover, list):
+        texto = " | ".join(
+            f"PL {i}: {'ON' if ativo else 'OFF'}"
+            for i, ativo in enumerate(crossover, start=1)
+        )
+    else:
+        texto = "ON" if crossover else "OFF"
+
+    campo("Crossover", texto)
     campo("Precisão numérica", config["PRECISAO_NUMERICA"])
     campo("Viabilidade primal", config["TOL_VIABILIDADE_PRIMAL"])
     campo("Viabilidade dual", config["TOL_VIABILIDADE_DUAL"])
     campo("Tolerância de relaxação", config["TOL_RELAXACAO"])
     campo("Saídas", saidas.resolve())
     for ativo, titulo in ((True, "Habilitado"), (False, "Desabilitado")):
-        itens = [k.removeprefix("HABILITA_") for k, v in config.items()
-                 if k.startswith("HABILITA_") and v is ativo]
+        itens = [
+            k.removeprefix("HABILITA_")
+            for k, v in config.items()
+            if k.startswith("HABILITA_")
+            and k != "HABILITA_CROSSOVER"
+            and v is ativo
+        ]
         for i, linha in enumerate(wrap(", ".join(itens), width=64)):
             campo(titulo if i == 0 else "", linha)
     campo("Produção hidráulica", config["PROD_HIDR"])
