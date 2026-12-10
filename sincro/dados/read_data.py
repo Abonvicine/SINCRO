@@ -20,6 +20,7 @@ from core.engolimento import limite_aplicado
 from core.restricoes import tipos_hidro_habilitados, validar_cadastros_restricoes
 from core.sae import sae_habilitado
 from core.lpp import lpp_habilitada
+from core.penalidades import FATORES_PADRAO
 from sincro.dados.series import ler_series
 from sincro.dados.grupos_eletricos import expandir_grupos
 
@@ -677,9 +678,12 @@ def ler_penalidades(caminho):
         valores = yaml.safe_load(arquivo)
     if isinstance(valores, dict):
         valores.setdefault("FOLGA_OPERATIVA", valores.get("DEFICIT"))
-    obrigatorias = ("FOLGA_OPERATIVA", "DEFICIT", "VERTIMENTO", "FATOR_FOLGA_FISICA")
+    
+    obrigatorias = ("FOLGA_OPERATIVA", "DEFICIT", "VERTIMENTO")
+    
     opcionais = ("TURBINAMENTO", "VERTIMENTO_TURBINA", "DESVIO", "INTERCAMBIO", "CORTE_RENOVAVEL",
                  "VIOLACAO_FPHA", "VIOLACAO_EVAPORACAO", "VIOLACAO_META_VOLUME", "MOVIMENTACAO_SAE")
+    
     for chave in obrigatorias + opcionais:
         if chave in opcionais and chave not in valores:
             continue
@@ -690,10 +694,26 @@ def ler_penalidades(caminho):
             raise ValueError(f"{caminho.name}: {chave} deve ser um número finito maior ou igual a zero")
         if chave.startswith("VIOLACAO_") and valor == 0:
             raise ValueError(f"{caminho.name}: {chave} deve ser positiva")
+    
     if valores["FOLGA_OPERATIVA"] <= 0:
         raise ValueError(f"{caminho.name}: FOLGA_OPERATIVA deve ser positiva")
-    if valores["FATOR_FOLGA_FISICA"] <= 1:
-        raise ValueError(f"{caminho.name}: FATOR_FOLGA_FISICA deve ser maior que 1")
+
+    # Multiplicadores da hierarquia de penalidades.
+    for chave, padrao in FATORES_PADRAO.items():
+
+        valor = valores.setdefault(chave, padrao)
+
+        if (
+            type(valor) not in (int, float)
+            or not isfinite(valor)
+            or valor < 1
+        ):
+
+            raise ValueError(
+                f"{caminho.name}: {chave} deve ser "
+                "finito e maior ou igual a 1"
+            )
+    
     return valores
 
 

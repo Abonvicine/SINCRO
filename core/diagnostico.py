@@ -5,6 +5,7 @@ from sincro.terminal import mensagem
 import pyomo.environ as pyo
 from pyomo.repn import generate_standard_repn
 from pyomo.core.expr.numeric_expr import LinearExpression
+from .penalidades import FATORES_RESTRICOES, referencias_modelo, custo_folga
 
 def arredondar_linha(corpo, escala, repn=None):
     
@@ -29,20 +30,7 @@ def arredondar_linha(corpo, escala, repn=None):
 
 # Multiplicadores convertem a unidade da linha para a unidade penalizada.
 
-FISICAS = {
-    "hydro_bal": 1 / 0.0036, "vol_limits": 1 / 0.0036, "hydro_target": 1 / 0.0036,
-    "power_bal": 1, "potencia_fpha": 1,
-    "limite_grupo_fpha": 1, "limites_fpha": 1,
-    "gt_limits": 1, "oferta_renovavel": 1, "limites_bomba": 1,
-    "q_limits": 1, "limite_ger_eng": 1,
-}
-
-PENALIDADES_ESPECIFICAS = {
-    "limites_fpha": "VIOLACAO_FPHA",
-    "equacao_evaporacao": "VIOLACAO_EVAPORACAO",
-    "hydro_target": "VIOLACAO_META_VOLUME",
-}
-
+FISICAS = frozenset(FATORES_RESTRICOES)
 
 def _definir_linha(r, inf, corpo, sup):
     r.set_value((inf, corpo, sup))
@@ -83,14 +71,13 @@ def _chave_folga_compartilhada(r):
     return None
 
 
-def abrir_folgas(m, sistema, componentes=None):
-    
+def abrir_folgas( m, sistema, componentes=None, *, referencias=None):
+
     penalidades = sistema["penalidades"]
-    padrao = penalidades.get("FOLGA_OPERATIVA", penalidades["DEFICIT"])
-    custos = {c.local_name: c.custo_folga for c in m.component_objects(pyo.Constraint)
-              if getattr(c, "custo_folga", None) is not None}
-    referencia = max(1, penalidades["DEFICIT"], padrao, *custos.values())
-    fisica = referencia * penalidades["FATOR_FOLGA_FISICA"]
+
+    if referencias is None:
+
+        referencias = referencias_modelo(m, penalidades)
     
     if not hasattr(m, "folgas"):
         m.folgas = pyo.VarList(domain=pyo.NonNegativeReals, initialize=0)
@@ -112,11 +99,12 @@ def abrir_folgas(m, sistema, componentes=None):
         if nome == "future_cost":
             continue
 
+        if not any(r.active for r in componente.values()):
+            continue
+
         eh_fisica = nome in FISICAS
-        custo = fisica * FISICAS[nome] if eh_fisica else custos.get(nome, padrao)
-        
-        if nome in PENALIDADES_ESPECIFICAS:
-            custo = penalidades.get(PENALIDADES_ESPECIFICAS[nome], custo)
+
+        custo = custo_folga(componente, penalidades,referencias)
         
         for r in componente.values():
             

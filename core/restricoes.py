@@ -8,6 +8,8 @@ from math import isfinite
 import pyomo.environ as pyo
 from pyomo.repn import generate_standard_repn
 
+from .penalidades import unidade_restricao_declarada
+
 HIDRAULICAS = {
     "VARM": "v", "QTUR": "u", "QVER": "s", "QDES": "dv",
     "QBOM": "b", "QDEF": "qd", "GHID": "gh",
@@ -176,6 +178,8 @@ def _incluir_limites(model, declaracoes, limites, prefixo, componentes, tipos=No
         restricoes.origem = "hidr_res" if tipos is not None else "elec_res"
         restricoes.custo_folga = custo
         restricoes.codigo = codigo
+        restricoes.unidade_folga = unidade_restricao_declarada(declaracao)  
+              
         model.add_component(f"{prefixo}_{codigo}", restricoes)
         expressao = None
         modo = _intervalo(declaracao, tipo, tipos is not None)

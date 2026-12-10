@@ -11,7 +11,7 @@ from pyomo.contrib.appsi.solvers import Highs
 from sincro.execucao import modos_execucao as execucao
 from core.diagnostico import abrir_folgas, aplicar_relaxacoes, arredondar_linha
 from core.custos import create_objective
-
+from core.penalidades import calcular_referencias
 
 def caso():
     m = pyo.ConcreteModel()
@@ -31,10 +31,19 @@ def caso():
     m.obj = pyo.Objective(expr=(m.pen_fisica + m.pen_slack) / 1000)
     sistema = {
         "config": {"SOLVER": "appsi_highs", "PER_INI": "01/01/2026 00:00",
-                   "PER_FIM": "01/01/2026 00:00", "SALVAR_MODELO_TXT": False, "HABILITA_CROSSOVER": True,
-                   "TOL_RELAXACAO": 1e-7, "TOL_VIABILIDADE_PRIMAL": 1e-7},
+                   "PER_FIM": "01/01/2026 00:00", "SALVAR_MODELO_TXT": False, 
+                   "HABILITA_CROSSOVER": True,
+                   "TOL_RELAXACAO": 1e-7, 
+                   "TOL_VIABILIDADE_PRIMAL": 1e-7},
         "demanda": {}, "vazoes": [], "defluencias": [], "renovaveis": {}, "tviag": {},
-        "penalidades": {"DEFICIT": 10, "FATOR_FOLGA_FISICA": 100, "FOLGA_OPERATIVA": 5},
+        "penalidades": {
+            "DEFICIT": 10,
+            "FOLGA_OPERATIVA": 5,
+            "FATOR_BALANCO_ELETRICO": 50,
+            "FATOR_BALANCO_HIDRICO": 30,
+            "FATOR_CAPACIDADE_FISICA": 10,
+            "FATOR_RESTRICAO_OPERATIVA": 1,
+        },
         "elec_res": {7: {"CUSTO_FOLGA": 7}},
     }
     return m, sistema
@@ -99,7 +108,6 @@ class CicloRelaxacaoTest(unittest.TestCase):
         sistema = {
             "penalidades": {
                 "DEFICIT": 10,
-                "FATOR_FOLGA_FISICA": 100,
                 "FOLGA_OPERATIVA": 5,
             }
         }
@@ -119,9 +127,7 @@ class CicloRelaxacaoTest(unittest.TestCase):
         )
 
         # Violações máximas: 3, 1 e 4 MW.
-        self.assertAlmostEqual(
-            pyo.value(m.pen_fisica), 8000
-        )
+        self.assertAlmostEqual(pyo.value(m.pen_fisica), 800)
 
         self.assertEqual(
             sorted(pyo.value(v) for v in m.folgas.values()),
@@ -141,7 +147,7 @@ class CicloRelaxacaoTest(unittest.TestCase):
         # Penalização sem dupla contagem.
         self.assertAlmostEqual(
             sum(abs(d) * c for d, c in ajustes),
-            8000
+            800
         )
 
         self.assertFalse(hasattr(m, "folgas"))
@@ -156,6 +162,7 @@ class CicloRelaxacaoTest(unittest.TestCase):
         self.assertAlmostEqual(pyo.value(m.obj), 0)
 
     def test_folgas_compartilhadas_engolimento(self):
+
 
         m = pyo.ConcreteModel()
 
@@ -204,12 +211,11 @@ class CicloRelaxacaoTest(unittest.TestCase):
         sistema = {
             "penalidades": {
                 "DEFICIT": 10,
-                "FATOR_FOLGA_FISICA": 100,
                 "FOLGA_OPERATIVA": 5,
             }
         }
 
-        abrir_folgas(m, sistema)
+        abrir_folgas(m, sistema, referencias=calcular_referencias(sistema["penalidades"], 1.0) )
 
         # Seis restrições e apenas três folgas.
         self.assertEqual(len(m.folgas), 3)
@@ -225,7 +231,7 @@ class CicloRelaxacaoTest(unittest.TestCase):
 
         # Violações máximas: 3, 1 e 4 m³/s.
         self.assertAlmostEqual(
-            pyo.value(m.pen_fisica), 8000
+            pyo.value(m.pen_fisica), 800
         )
 
         self.assertEqual(
@@ -247,7 +253,7 @@ class CicloRelaxacaoTest(unittest.TestCase):
         # Penalização sem dupla contagem.
         self.assertAlmostEqual(
             sum(abs(d) * c for d, c in ajustes),
-            8000
+            800
         )
 
         self.assertFalse(hasattr(m, "folgas"))
@@ -293,7 +299,6 @@ class CicloRelaxacaoTest(unittest.TestCase):
         sistema = {
             "penalidades": {
                 "DEFICIT": 10,
-                "FATOR_FOLGA_FISICA": 100,
                 "FOLGA_OPERATIVA": 5,
                 "VIOLACAO_FPHA": 1000,
             }
@@ -314,9 +319,7 @@ class CicloRelaxacaoTest(unittest.TestCase):
         )
 
         # Violações máximas: 3, 1 e 4 MW.
-        self.assertAlmostEqual(
-            pyo.value(m.pen_fisica), 8000
-        )
+        self.assertAlmostEqual(pyo.value(m.pen_fisica), 8000)
 
         self.assertEqual(
             sorted(pyo.value(v) for v in m.folgas.values()),
@@ -358,6 +361,8 @@ class CicloRelaxacaoTest(unittest.TestCase):
         m.x.setub(1.123456789)
         m.RH_8 = pyo.Constraint(expr=(-4, -m.x, -2))
         m.RH_9 = pyo.Constraint(expr=(0, m.x, 4))
+        m.RH_8.unidade_folga = "energia"
+        m.RH_9.unidade_folga = "energia"
         m.qmax_maq = pyo.Param(initialize=2, mutable=True)
         m.RH_10 = pyo.Constraint(expr=m.x <= 0)
         m.RH_10.deactivate()
@@ -484,7 +489,7 @@ class CicloRelaxacaoTest(unittest.TestCase):
                 relatorio.assert_called_once()
                 self.assertTrue(hasattr(m, "folgas"))
                 self.assertEqual(m.power_bal.lb, 3)
-                self.assertAlmostEqual(registros[-2]["folgas_fisicas"], 3000, places=4)
+                self.assertAlmostEqual(registros[-2]["folgas_fisicas"], 1100, places=4)
                 self.assertAlmostEqual(registros[-2]["folgas_operativas"], 7, places=4)
                 self.assertTrue(registros[-1]["com_folgas"])
                 self.assertEqual(registros[-1]["violacoes"], 3)
@@ -494,7 +499,7 @@ class CicloRelaxacaoTest(unittest.TestCase):
         m, sistema = caso()
         abrir_folgas(m, sistema)
         Highs().solve(m)
-        self.assertEqual(pyo.value(m.pen_fisica), 3000)
+        self.assertEqual(pyo.value(m.pen_fisica), 1100)
         self.assertEqual(pyo.value(m.pen_slack), 7)
         aplicar_relaxacoes(m, lambda *args: None)
         self.assertEqual(m.power_bal.lb, 1)
@@ -509,6 +514,10 @@ class CicloRelaxacaoTest(unittest.TestCase):
         m.RH_8 = pyo.Constraint(expr=32*m.x <= 16)
         m.RH_9 = pyo.Constraint(expr=m.x <= 4)
         m.RH_8.origem = m.RH_9.origem = "hidr_res"
+
+        m.RH_8.unidade_folga = "energia"
+        m.RH_9.unidade_folga = "energia"
+
         m.qmax_maq = pyo.Param(initialize=2, mutable=True)
         sistema["config"]["NUMERO_THREADS"] = 0
         fases = []

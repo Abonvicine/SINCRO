@@ -36,18 +36,18 @@ class CadastroEPartidaTest(unittest.TestCase):
         m.pen_fisica = pyo.Expression(expr=0)
         m.pen_slack = pyo.Expression(expr=0)
         m.obj = pyo.Objective(expr=(m.pen_slack + m.pen_fisica)/1000)
-        abrir_folgas(m, {"penalidades": {"DEFICIT": 11, "FATOR_FOLGA_FISICA": 2, "FOLGA_OPERATIVA": 5}})
+        abrir_folgas(m, {"penalidades": {"DEFICIT": 11, "FOLGA_OPERATIVA": 5}})
         solver = HighsDespacho(only_child_vars=True)
         log = io.StringIO()
         self.assertEqual(_solucionar(solver, m, metodo, log), "optimal")
-        self.assertAlmostEqual(pyo.value(m.obj)*1000, (8+5)*48)
+        self.assertAlmostEqual(pyo.value(m.obj)*1000, (8+11)*48)
         base_disponivel = solver._solver_model.getBasis().valid
         if metodo == "simplex":
             self.assertTrue(base_disponivel)
         ajustes = []
         self.assertEqual(aplicar_relaxacoes(m, lambda *args: ajustes.append(args)), 96)
         self.assertEqual({(r.parent_component().origem, round(d), custo) for r,d,custo,_,_ in ajustes},
-                         {("hidr_res", -1, 8), ("elec_res", 1, 5)})
+                         {("hidr_res", -1, 8), ("elec_res", 1, 11)})
         self.assertFalse(hasattr(m, "folgas"))
         self.assertEqual(_solucionar(solver, m, metodo, log), "optimal")
         self.assertEqual(solver.base_recuperada, base_disponivel)
@@ -57,6 +57,8 @@ class CadastroEPartidaTest(unittest.TestCase):
             self.assertGreaterEqual(r.uslack(), -1e-8)
 
     def test_folgas_especificas_e_conversao_de_unidades(self):
+
+        from core.penalidades import calcular_referencias
 
         m = pyo.ConcreteModel()
         m.x = pyo.Var(bounds=(0, 0))
@@ -75,13 +77,14 @@ class CadastroEPartidaTest(unittest.TestCase):
 
         penalidades = dict(
             DEFICIT=10,
-            FATOR_FOLGA_FISICA=2,
             FOLGA_OPERATIVA=5,
             VIOLACAO_FPHA=85000,
             VIOLACAO_META_VOLUME=6000
         )
 
-        abrir_folgas(m, {"penalidades": penalidades})
+        referencias = calcular_referencias(penalidades, 1.0)
+
+        abrir_folgas(m, {"penalidades": penalidades}, referencias=referencias)
 
         # Duas folgas no balanço hídrico,
         # uma na meta e uma na FPHA.
@@ -102,12 +105,8 @@ class CadastroEPartidaTest(unittest.TestCase):
             "optimal"
         )
 
-        self.assertAlmostEqual(
-            pyo.value(m.pen_fisica),
-            20 + 2 * 6000 + 3 * 85000
-        )
-
-        self.assertAlmostEqual(pyo.value(m.pen_slack), 0)
+        self.assertAlmostEqual(pyo.value(m.pen_fisica),300 + 3 * 85000)
+        self.assertAlmostEqual(pyo.value(m.pen_slack), 2 * 6000)
         self.assertAlmostEqual(pyo.value(m.fcf_mil), 4)
 
         ajustes = []

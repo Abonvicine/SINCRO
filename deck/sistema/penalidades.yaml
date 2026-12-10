@@ -1,17 +1,24 @@
-# Coeficientes economicos da função objetivo, aplicados a cada período
-DEFICIT: 8291.25              # R$/MWh de demanda não atendida
-VERTIMENTO: 0.01              # R$ por (m³/s) vertido durante uma hora
-FATOR_FOLGA_FISICA: 1.1       # Multiplica o maior custo entre déficit e folgas operativas
-FOLGA_OPERATIVA: 9000         # R$ por unidade de desvio sem penalidade individual
+# Custos econômicos
+DEFICIT: 8291.25
 
-# Calibração local em R$ por período de 1 h. 
-TURBINAMENTO: 0.005           # R$/((m³/s)·h)
-VERTIMENTO_TURBINA: 0.05      # Adicional em R$/((m³/s)·h) sobre a vazão excedente equivalente no modo por cortes.
-DESVIO: 0.10                  # R$/((m³/s)·h)
-INTERCAMBIO: 0.02             # R$/MWh transportado em cada sentido
-CORTE_RENOVAVEL: 0.005        # R$/MWh disponível e cortável
-MOVIMENTACAO_SAE: 0.002       # R$/MWh movimentado na bateria
+# Referência operativa energética (R$/MWh)
+FOLGA_OPERATIVA: 9000
 
-# Custos específicos das folgas nos PLs de relaxação.
-VIOLACAO_FPHA: 85000          # R$/MWh acima de um plano de produção
-VIOLACAO_META_VOLUME: 6000    # R$/hm³ aquém da meta final
+# Hierarquia das penalidades
+FATOR_BALANCO_ELETRICO: 50.0
+FATOR_BALANCO_HIDRICO: 30.0
+FATOR_CAPACIDADE_FISICA: 10.0
+FATOR_RESTRICAO_OPERATIVA: 1.0
+
+# Penalidades auxiliares
+VERTIMENTO: 0.01
+TURBINAMENTO: 0.005
+VERTIMENTO_TURBINA: 0.05
+DESVIO: 0.10
+INTERCAMBIO: 0.02
+CORTE_RENOVAVEL: 0.005
+MOVIMENTACAO_SAE: 0.002
+
+# Penalidades específicas opcionais
+# VIOLACAO_FPHA: 85000
+VIOLACAO_META_VOLUME: 6000
