@@ -57,41 +57,119 @@ class CadastroEPartidaTest(unittest.TestCase):
             self.assertGreaterEqual(r.uslack(), -1e-8)
 
     def test_folgas_especificas_e_conversao_de_unidades(self):
+
         m = pyo.ConcreteModel()
         m.x = pyo.Var(bounds=(0, 0))
+        m.fcf_mil = pyo.Var(domain=pyo.NonNegativeReals)
         m.hydro_bal = pyo.Constraint(expr=m.x == 0.0036)
         m.hydro_target = pyo.Constraint(expr=m.x >= 2)
         m.limites_fpha = pyo.Constraint(expr=m.x <= -3)
-        m.future_cost = pyo.Constraint([1], rule=lambda m, i: m.x >= 4)
+        m.future_cost = pyo.Constraint(
+            [1], rule=lambda m, i: m.fcf_mil >= 4 + m.x
+        )
         m.pen_slack = pyo.Expression(expr=0)
         m.pen_fisica = pyo.Expression(expr=0)
-        m.obj = pyo.Objective(expr=(m.pen_slack + m.pen_fisica)/1000)
-        penalidades = dict(DEFICIT=10, FATOR_FOLGA_FISICA=2, FOLGA_OPERATIVA=5,
-                           VIOLACAO_FPHA=85000, VIOLACAO_META_VOLUME=6000)
+        m.obj = pyo.Objective(
+            expr=m.fcf_mil + (m.pen_slack + m.pen_fisica) / 1000
+        )
+
+        penalidades = dict(
+            DEFICIT=10,
+            FATOR_FOLGA_FISICA=2,
+            FOLGA_OPERATIVA=5,
+            VIOLACAO_FPHA=85000,
+            VIOLACAO_META_VOLUME=6000
+        )
+
         abrir_folgas(m, {"penalidades": penalidades})
+
+        # Duas folgas no balanço hídrico,
+        # uma na meta e uma na FPHA.
+        self.assertEqual(len(m.folgas), 4)
+
+        # Nenhum corte da FCF recebe folga.
+        self.assertTrue(
+            all(
+                r.parent_component() is not m.future_cost
+                for r, *_ in m.linhas_com_folga
+            )
+        )
+
         solver = HighsDespacho()
-        self.assertEqual(_solucionar(solver, m, "simplex", io.StringIO()), "optimal")
-        self.assertAlmostEqual(pyo.value(m.pen_fisica), 20 + 2*6000 + 3*85000)
-        self.assertAlmostEqual(pyo.value(m.pen_slack), 4*1000*2)
+
+        self.assertEqual(
+            _solucionar(solver, m, "simplex", io.StringIO()),
+            "optimal"
+        )
+
+        self.assertAlmostEqual(
+            pyo.value(m.pen_fisica),
+            20 + 2 * 6000 + 3 * 85000
+        )
+
+        self.assertAlmostEqual(pyo.value(m.pen_slack), 0)
+        self.assertAlmostEqual(pyo.value(m.fcf_mil), 4)
+
+        ajustes = []
+
+        quantidade = aplicar_relaxacoes(
+            m, lambda *args: ajustes.append(args)
+        )
+
+        self.assertEqual(quantidade, 3)
+
+        self.assertEqual(
+            _solucionar(solver, m, "simplex", io.StringIO()),
+            "optimal"
+        )
+
+        self.assertAlmostEqual(pyo.value(m.fcf_mil), 4)
+        self.assertAlmostEqual(pyo.value(m.obj), 4)
 
     def test_colisoes(self):
         with TemporaryDirectory() as temp:
             pasta = Path(temp)
-            cadastro = pasta/"restricoes_hidraulicas.yaml"
+            cadastro = pasta / "restricoes_hidraulicas.yaml"
             cadastro.write_text("A: {}\nA: {}\n", encoding="utf8")
+
             with self.assertRaisesRegex(ValueError, "linha 2"):
                 ler_cadastro_restricoes(cadastro)
-            xlsx = pasta/"restricoes_eletricas.xlsx"
-            linha = dict(COD="001", DATA_I=datetime(2026, 1, 1), DATA_F=datetime(2026, 1, 2), LINF=1, LSUP=None)
-            pd.DataFrame([linha, linha]).to_excel(xlsx, sheet_name="LIM", index=False)
+
+            xlsx = pasta / "restricoes_eletricas.xlsx"
+
+            linha = dict(
+                COD="001",
+                DATA_I=datetime(2026, 1, 1),
+                DATA_F=datetime(2026, 1, 2),
+                LINF=1,
+                LSUP=None
+            )
+
+            pd.DataFrame([linha, linha]).to_excel(
+                xlsx, sheet_name="LIM", index=False
+            )
+
             with self.assertRaisesRegex(ValueError, "vigência duplicada"):
                 ler_limites(xlsx, {"001": {}})
-        sistema = {"hidr_res": {"A": {"EXPR": "GHID(1)"}}, "elec_res": {"A": {"EXPR": "GERH(1)"}}}
+
+        sistema = {
+            "hidr_res": {"A": {"EXPR": "GHID(1)"}},
+            "elec_res": {"A": {"EXPR": "GERH(1)"}}
+        }
+
         with self.assertRaisesRegex(ValueError, "COD.*repetido"):
             validar_cadastros_restricoes(sistema)
+
         sistema["elec_res"] = {"B": {"EXPR": "GERH(1)"}}
-        sistema.update(hidr_res_limites={"A": [(1, 48, None, 3)]}, elec_res_limites={"B": [(1, 48, None, 3)]})
+
+        sistema.update(
+            hidr_res_limites={"A": [(1, 48, None, 3)]},
+            elec_res_limites={"B": [(1, 48, None, 3)]}
+        )
+
         with self.assertRaisesRegex(ValueError, "Restrição duplicada"):
             validar_cadastros_restricoes(sistema)
+
         sistema["elec_res_limites"]["B"] = [(49, 96, None, 3)]
+
         validar_cadastros_restricoes(sistema)

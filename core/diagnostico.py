@@ -84,7 +84,15 @@ def abrir_folgas(m, sistema, componentes=None):
 
     for componente in componentes:
         
-        nome = componente.local_name
+        # Os cortes da FCF não necessitam de folgas,
+        # pois a variável de custo futuro não possui
+        # limite superior.
+    
+        nome = componente.local_name    
+
+        if nome == "future_cost":
+            continue
+
         eh_fisica = nome in FISICAS
         custo = fisica * FISICAS[nome] if eh_fisica else custos.get(nome, padrao)
         
