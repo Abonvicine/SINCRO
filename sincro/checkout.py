@@ -69,27 +69,6 @@ def _classe(componente):
         return "Limites de variáveis"
 
     return nome
-    
-    if nome in ("hydro_bal", "vol_limits", "hydro_target", "q_limits", "limite_ger_eng",
-                "limites_bomba", "minimo_bomba"):
-        return "Hidráulicas físicas e operativas"
-    if nome == "power_bal":
-        return "Balanço elétrico"
-    if nome in ("gt", "minimo_termico"):
-        return "Térmicas"
-    if nome in ("limite_volume_fcf", "future_cost"):
-        return "FCF"
-    if nome in ("medicao_vert_turbina"):
-        return "Medição de penalidades"
-    if nome in ("contrato", "rampas_contratos"):
-        return "Contratos"
-    if nome == "ren":
-        return "Renováveis"
-    if nome.startswith("sae_"):
-        return "Armazenamento SAE"
-    if componente.ctype is pyo.Var:
-        return "Limites de variáveis"
-    return nome
 
 
 def declaracoes(modelo):
