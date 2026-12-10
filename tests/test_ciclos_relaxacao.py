@@ -41,6 +41,97 @@ def caso():
 
 
 class CicloRelaxacaoTest(unittest.TestCase):
+
+    def test_folgas_compartilhadas_fpha(self):
+
+        m = pyo.ConcreteModel()
+
+        m.x = pyo.Var(bounds=(10, 10))
+
+        limites = {
+            (1, 0, 1): 7,
+            (1, 1, 1): 8,
+            (1, 2, 1): 12,
+            (1, 0, 2): 9,
+            (1, 1, 2): 12,
+            (2, 0, 1): 6,
+            (2, 1, 1): 12,
+        }
+
+        m.limites_fpha = pyo.Constraint(
+            list(limites),
+            rule=lambda m, u, k, t:
+                m.x <= limites[u, k, t]
+        )
+
+        m.pen_fisica = pyo.Expression(expr=0)
+        m.pen_slack = pyo.Expression(expr=0)
+
+        m.obj = pyo.Objective(
+            expr=(m.pen_fisica + m.pen_slack) / 1000
+        )
+
+        sistema = {
+            "penalidades": {
+                "DEFICIT": 10,
+                "FATOR_FOLGA_FISICA": 100,
+                "FOLGA_OPERATIVA": 5,
+                "VIOLACAO_FPHA": 1000,
+            }
+        }
+
+        abrir_folgas(m, sistema)
+
+        # Sete hiperplanos e apenas três folgas.
+        self.assertEqual(len(m.folgas), 3)
+
+        solver = execucao.HighsDespacho()
+
+        self.assertEqual(
+            execucao._solucionar(
+                solver, m, "simplex", io.StringIO()
+            ),
+            "optimal"
+        )
+
+        # Violações máximas: 3, 1 e 4 MW.
+        self.assertAlmostEqual(
+            pyo.value(m.pen_fisica), 8000
+        )
+
+        self.assertEqual(
+            sorted(pyo.value(v) for v in m.folgas.values()),
+            [1, 3, 4]
+        )
+
+        ajustes = []
+
+        quantidade = aplicar_relaxacoes(
+            m,
+            lambda r, d, c, lim, ajustado:
+                ajustes.append((d, c))
+        )
+
+        # Quatro hiperplanos efetivamente violados.
+        self.assertEqual(quantidade, 4)
+
+        # Penalização sem dupla contagem.
+        self.assertAlmostEqual(
+            sum(abs(d) * c for d, c in ajustes),
+            8000
+        )
+
+        self.assertFalse(hasattr(m, "folgas"))
+
+        self.assertEqual(
+            execucao._solucionar(
+                solver, m, "simplex", io.StringIO()
+            ),
+            "optimal"
+        )
+
+        self.assertAlmostEqual(pyo.value(m.obj), 0)
+    
     def test_direto_dois_pls_completos_e_arredondamento_externo(self):
         m, sistema = caso()
         sistema["config"].update(SEQUENCIA_EXECUCAO="DIRETO", HABILITA_FOLGAS_ULTIMO_PL=False, NUMERO_THREADS=0)
