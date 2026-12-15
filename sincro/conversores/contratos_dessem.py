@@ -37,6 +37,10 @@ def converter(ds, caso, horas, equivalencias):
         b = restricoes.instante(linha[33:40], inicio, fim) if linha[33:40].strip() else fim
         if b <= a:
             raise ValueError(f"{tipo} {codigo}: vigência inválida")
+        if b <= inicio:
+            continue
+
+        a = max(a, inicio)
         subs = set()
         for estagio, rede in redes:
             if estagio.fim <= a or estagio.inicio >= b:

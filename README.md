@@ -50,6 +50,18 @@ O SINCRO é uma ferramenta de pesquisa independente. Não é um modelo oficial d
 | Diagnóstico | Validação estática, identificação de inviabilidades, relaxações rastreáveis e checkout do despacho final. |
 | Interface | CLI, editor local de decks e painel de resultados. |
 
+### Novidades da versão 0.2.1
+
+- Correção da interpretação das vigências dos registros PQ do DECOMP, preservando as declarações aplicáveis aos estágios subsequentes.
+- Aprimoramento da referência temporal do conversor DESSEM, incluindo transições entre meses e anos.
+- Tratamento de declarações operativas com início anterior ao horizonte de simulação.
+- Recorte automático das vigências ao período de estudo.
+- Ampliação da representação das restrições hidráulicas do OPERUH, incluindo restrições com vigência parcial.
+- Remoção dos filtros estruturais que limitavam a conversão de restrições hidráulicas temporárias.
+- Validação dos conversores com decks DECOMP e DESSEM e aprovação da bateria de 123 testes automatizados.
+
+A versão 0.2.1 é uma atualização corretiva, preservando a formulação matemática e a estratégia de solução por programação linear da versão 0.2.0.
+
 ### Novidades da versão 0.2.0
 
 - Reformulação das disponibilidades das UNSI por limites de variáveis, com geração fixa quando o corte não é permitido.

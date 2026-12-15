@@ -196,11 +196,38 @@ def mercado(caso, dad, pasta):
         if len(modos)!=1 or not modos <= {"fixo","centralizado"}:
             raise ValueError(f"PEE {cod}: configuração não suportada {modos}")
         nomes[f"ger_pee({cod})"] = fonte(cod,d["sub"],d["nome"],modos=={"centralizado"},d)
+    
+
     pq = dad.pq(df=True)
-    for n, ((sub,nome),g) in enumerate(pq.groupby(["codigo_submercado","nome"]),max(pee)+1):
-        valores = {(int(r.estagio),p):getattr(r,f"geracao_{p}") for r in g.itertuples() for p in (1,2,3)}
-        sigla = {1:"SE",2:"S",3:"NE",4:"N"}[sub]
-        nomes[f"peq_{nome}_{sigla}"] = fonte(n,int(sub),nome,False,valores)
+
+    for n, ((sub, nome), g) in enumerate(
+        pq.groupby(["codigo_submercado", "nome"]),
+        max(pee) + 1
+    ):
+        g = g.sort_values("estagio")
+        valores = {}
+
+        for e, p in caso.chaves:
+            vigentes = g[g.estagio <= e]
+
+            if vigentes.empty:
+                raise ValueError(
+                    f"PQ {nome}, submercado {sub}: "
+                    f"sem declaração vigente no estágio {e}, "
+                    f"patamar {p}."
+                )
+
+            valores[e, p] = float(
+                vigentes.iloc[-1][f"geracao_{p}"]
+            )
+
+        sigla = {1: "SE", 2: "S", 3: "NE", 4: "N"}[sub]
+
+        nomes[f"peq_{nome}_{sigla}"] = fonte(
+            n, int(sub), nome, False, valores
+        )
+
+        
     ri = dad.ri(df=True)
     for r in ri.itertuples():
         if r.estagio != 1:

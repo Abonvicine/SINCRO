@@ -10,9 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import re
 import sys
-import unicodedata
 import zipfile
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -81,29 +79,62 @@ def horizonte(arquivos, estagios=None):
     return estagios[0].inicio, estagios[-1].fim, bombas
 
 
+
+
 def instante(campo, inicio, fim):
     dia = campo[:2].strip()
+
     if dia in ("I", "F"):
         return inicio if dia == "I" else fim
+
+    dia = int(dia)
     hora = int(campo[3:5].strip() or 0)
     meia = int(campo[6:7].strip() or 0)
-    if meia not in (0, 1) or not 0 <= hora < 24:
-        raise ValueError(f"Horário inválido: {campo!r}")
-    dias = (inicio + timedelta(days=i) for i in range((fim.date()-inicio.date()).days+1))
-    horarios = [d.replace(hour=hora, minute=30*meia) for d in dias if d.day == int(dia)]
-    if len(horarios) != 1:
-        raise ValueError(f"Dia fora do horizonte ou ambíguo: {campo!r}")
-    return horarios[0]
 
+    if not 1 <= dia <= 31 or not 0 <= hora < 24 or meia not in (0, 1):
+        raise ValueError(f"Horário inválido: {campo!r}")
+
+    # Início da semana operativa (sábado).
+    sabado = inicio.replace(
+        hour=0, minute=0, second=0, microsecond=0
+    ) - timedelta(days=(inicio.weekday() - 5) % 7)
+
+    # Janela de referência temporal do SINCRO.
+    ref_ini = inicio - timedelta(days=7)
+    ref_fim = max(fim, sabado + timedelta(days=14))
+
+    candidatos = []
+
+    for i in range((ref_fim.date() - ref_ini.date()).days + 1):
+        data = (ref_ini + timedelta(days=i)).replace(
+            hour=hora,
+            minute=30 * meia,
+            second=0,
+            microsecond=0
+        )
+
+        if data.day == dia and ref_ini <= data <= ref_fim:
+            candidatos.append(data)
+
+    if len(candidatos) != 1:
+        raise ValueError(
+            f"Dia fora da referência temporal ou ambíguo: {campo!r}. "
+            f"Referência: {ref_ini:%d/%m/%Y %H:%M} a "
+            f"{ref_fim:%d/%m/%Y %H:%M}"
+        )
+
+    return candidatos[0]
 
 def numero(campo):
     if campo.strip() in ("", "."):
         return None
+
     valor = float(campo)
+
     if not math.isfinite(valor):
         raise ValueError(f"Valor não finito: {campo}")
-    return valor
 
+    return valor
 
 @dataclass
 class Regra:
@@ -168,9 +199,24 @@ def ler_operuh(arquivo, inicio, fim):
                 campos = (38, 48) if registro == "LIM" else (37, 47, 57, 67)
                 a = instante(linha[pos:pos+7], inicio, fim)
                 b = instante(linha[pos+8:pos+15], inicio, fim)
-                if not inicio <= a < b <= fim:
-                    raise ValueError("Vigência inválida ou fora da grade TM")
-                r.vigencias.append((a, b, [numero(linha[i:i+10]) for i in campos]))
+
+
+                if b <= a:
+                    raise ValueError("Vigência inválida")
+
+                # Ignora vigências sem interseção com o estudo.
+                if b <= inicio or a >= fim:
+                    notas.clear()
+                    continue
+
+                # Recorta a vigência ao horizonte simulado.
+                a = max(a, inicio)
+                b = min(b, fim)
+
+                r.vigencias.append(
+                    (a, b, [numero(linha[i:i+10]) for i in campos])
+                )
+
             else:
                 raise ValueError(f"Registro desconhecido: {registro}")
         except (KeyError, ValueError, IndexError) as exc:
@@ -229,25 +275,24 @@ def volume_da_cota(planta, limites):
     return resultado
 
 
+
 def preparar(r, inicio, fim, plantas, bombas, usie, janela):
     if r.natureza not in ("L", "V") or r.intervalo not in ("P", "D") or r.janela not in ("", "0"):
-        raise ForaDoCadastro("Tipo, janela de variação ou histórico semanal sem equivalente direto.")
-    notas = unicodedata.normalize("NFKD", " ".join(r.notas)).encode("ascii", "ignore").decode().lower()
-    condicao = r"condicionad|condicao para|compatibiliz|flexibiliz|indisponibilidade do dado|regua 11|ponto de controle|taxa max|2o estagio|\bnp de\b"
-    if re.search(condicao, notas) or ("sazonal" not in notas and ("previsibilidade" in notas or "tabela" in notas)):
-        raise ForaDoCadastro("Valor condicionado, flexibilizado ou específico da operação descrita na fonte.")
+        raise ForaDoCadastro(
+            "Tipo, janela de variação ou histórico semanal sem equivalente direto."
+        )
+
     if not r.vigencias or not r.elementos:
-        raise ForaDoCadastro("Declaração sem elementos ou vigências.")
-    if r.tipo != "LIMITE" and any(a.minute or b.minute for a,b,_ in r.vigencias):
-        raise ForaDoCadastro("Fronteira de meia hora sem representação horária exata.")
-    coberto = inicio
-    for a,b,_ in sorted(r.vigencias, key=lambda vigencia: vigencia[0]):
-        if a > coberto:
-            break
-        coberto = max(coberto,b)
-    parcial = coberto < fim
-    if parcial and not re.search(r"outorga|resolucao|diretriz", notas):
-        raise ForaDoCadastro("Vigência parcial sem indicação de regra estrutural na fonte.")
+        raise ForaDoCadastro(
+            "Declaração sem elementos ou vigências."
+        )
+
+    if r.tipo != "LIMITE" and any(
+        a.minute or b.minute for a, b, _ in r.vigencias
+    ):
+        raise ForaDoCadastro(
+            "Fronteira de meia hora sem representação horária exata."
+        )
 
     termos, unidades = [], set()
     minimo = maximo = 0
