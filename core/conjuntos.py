@@ -57,6 +57,13 @@ def create_sets(model, sist):
 
     usinas = [(cod, uhe) for cod, uhe in sist["uhe"].items() if cod in model.uhe]
     model.conj_uhe_desv = pyo.Set(initialize=[cod for cod, uhe in usinas if any(u["DESVIO"] for u in estados(sist["uhe"], cod))])
+    # Um grupo pode entrar em operação após o início do estudo.
+    model.grupos_por_uhe = pyo.Set(
+        model.uhe, within=model.len_vec,
+        initialize=lambda m, u: [i for i in m.len_vec
+                                 if any(c[f"MAQ{i}"] for c in estados(sist["uhe"], u))])
+    model.grupos_turbina = pyo.Set(
+        dimen=2, initialize=[(u, i) for u in model.uhe for i in model.grupos_por_uhe[u]])
     model.conj_uhe_bomb = pyo.Set(initialize=list(sist["bomb"]))
     model.uhe_tviag = pyo.Set(initialize=sorted({(int(cod), int(u["JUSANTE"])) for cod,_ in usinas for u in estados(sist["uhe"],cod)}))
     return model

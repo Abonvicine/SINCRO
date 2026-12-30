@@ -52,6 +52,12 @@ def _expressao_horaria(texto, model, componentes):
                 return lambda t: model.sae_desligado
             componente = getattr(model, componentes[nome])
             indices = tuple(i.value for i in no.args)
+            # Manter o zero físico das UHEs sem desvio/bomba, sem mascarar
+            # códigos inválidos nem interferir no modelo simbólico da validação.
+            if nome in ("QDES", "QBOM") and indices[0] in getattr(model, "uhe", ()):
+                conjunto = "conj_uhe_desv" if nome == "QDES" else "conj_uhe_bomb"
+                if indices[0] not in getattr(model, conjunto, model.uhe):
+                    return lambda t: 0.0
             return lambda t: componente[indices + (t,)]
         raise ValueError(f"Expressão de restrição inválida: {texto}")
 

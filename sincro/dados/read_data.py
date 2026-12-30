@@ -367,8 +367,8 @@ def report(m,config, outpath=DECK_PADRAO / "saidas"):
                                      for g in m.len_vec if (i, g) in m.grupos_eng)}
                    if hasattr(m, "qmax_maq") else {}),
                 "qvert": pyo.value(m.s[i,t]),
-                "qdesv": pyo.value(m.dv[i,t]),
-                "qbomb": pyo.value(m.b[i,t]),
+                "qdesv": pyo.value(m.dv[i, t]) if (i, t) in m.dv else 0.0,
+                "qbomb": pyo.value(m.b[i, t]) if (i, t) in m.b else 0.0,
                 "ghidro": pyo.value(m.gh[i,t]),
                 **fpha, **oferta,
                 "folga_agua_adicionada": max(agua, 0),

@@ -22,7 +22,9 @@ def create_physical_constraints(model):
     def balanco_hidrico(m, uhe, t):
         # Em uma hora, 1 m³/s corresponde a 0,0036 hm³.
         delta = 0.0036 * (
-            m.afl[uhe, t] - m.qd[uhe, t] - m.dv[uhe, t] - m.b[uhe, t]
+            m.afl[uhe, t] - m.qd[uhe, t]
+            - (m.dv[uhe, t] if uhe in m.conj_uhe_desv else 0)
+            - (m.b[uhe, t] if uhe in m.conj_uhe_bomb else 0)
             + m.qmont[uhe, t] + m.qadic[uhe, t]
             + m.quso[uhe, t] - m.qevap[uhe, t]
         )

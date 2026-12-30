@@ -1,4 +1,4 @@
-from sincro.dados.alteracoes import hidro, estados, vigente
+from sincro.dados.alteracoes import hidro, vigente
 """Variáveis de decisão, defluências e produção hidrelétrica."""
 
 from datetime import datetime
@@ -48,11 +48,11 @@ def create_var(model, sist):
     dominio = pyo.NonNegativeReals
     criar_volumes(model, sist)
     # A construção das secantes laterais da FPHA usa os tetos finitos de q_maq e s.
-    model.q_maq = pyo.Var(model.uhe, model.len_vec, model.T, domain=dominio,
-                          bounds=(0, 99999), dense=False, initialize=0)
+    model.q_maq = pyo.Var(model.grupos_turbina, model.T, domain=dominio,
+                          bounds=(0, 99999), initialize=0)
     model.s = pyo.Var(model.uhe, model.T, domain=dominio, bounds=(0, 99999))
-    model.dv = pyo.Var(model.uhe, model.T, domain=dominio, bounds=(0, 0))
-    model.b = pyo.Var(model.uhe, model.T, domain=dominio, bounds=(0, 0))
+    model.dv = pyo.Var(model.conj_uhe_desv, model.T, domain=dominio, bounds=(0, 0))
+    model.b = pyo.Var(model.conj_uhe_bomb, model.T, domain=dominio, bounds=(0, 0))
     model.gt = pyo.Var(model.ute, model.T, domain=dominio,bounds= lambda m, u, t: (0, pyo.value(m.disp_term[u, t])))
     model.itc = pyo.Var(model.flux, model.T, domain=dominio,
                         bounds=lambda m, i, j, t: (0, getattr(m, "limites_interc", {}).get((i,j,t), m.cap_interc[i,j])))
@@ -78,7 +78,8 @@ def create_var(model, sist):
         m.b[u, t] >= sist["bomb"][u]["QMIN"] if sist["bomb"][u]["QMIN"] > 0 else pyo.Constraint.Skip)
 
     def turbinamento(m, uhe, t):
-        return sum(m.q_maq[uhe,i,t] * hidro(m,f"MAQ{i}",uhe,t,m.maq[uhe,i]) for i in m.len_vec)
+        return sum(m.q_maq[uhe, i, t] * hidro(m, f"MAQ{i}", uhe, t, m.maq[uhe, i])
+                   for i in m.grupos_por_uhe[uhe])
 
     def defluencia(m, uhe, t):
         if t < m.T.first():
@@ -91,10 +92,10 @@ def create_var(model, sist):
     if fpha:
         grade = sist["dados_fpha"]["grade"] or {}
         model.uhe_fpha = pyo.Set(initialize=[
-            u for u in model.uhe if u in grade and any(c[f"MAQ{i}"] for c in estados(sist["uhe"],u) for i in model.len_vec)
+            u for u in model.uhe if u in grade and model.grupos_por_uhe[u]
         ])
         model.grupos_fpha = pyo.Set(dimen=2, initialize=[
-            (u, i) for u in model.uhe_fpha for i in model.len_vec if any(c[f"MAQ{i}"] for c in estados(sist["uhe"],u))
+            (u, i) for u in model.uhe_fpha for i in model.grupos_por_uhe[u]
         ])
         model.geracao_fpha = pyo.Var(model.grupos_fpha, model.T, domain=dominio)
         preparar_laterais(model, sist)
