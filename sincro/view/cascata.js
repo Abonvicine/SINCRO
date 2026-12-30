@@ -1,20 +1,73 @@
 "use strict";
 
+const canais={
+  bomba:{nome:"Bombeamento",cor:"#7243b5",traco:"8 4"},
+  desvio:{nome:"Canal de desvio",cor:"#ae530b",traco:"3 4"}
+};
+
+async function lerLigacoes(estudo,usinas,cadastro,salva){
+  let bombas={},desvios={},inicio="",fonte="";
+  if(salva){
+    ({bombas,desvios,inicio}=salva);
+    fonte="Ligações do estudo";
+  }else{
+    // Pastas importadas não devem herdar as bombas do servidor local.
+    if(!estudo.files){
+      const r=await fetch("/api/bombas");
+      if(r.ok){bombas=await r.json();fonte="Bombas do projeto atual";}
+    }
+    if(!fonte)fonte="Bombeamento indisponível nesta saída";
+    if(cadastro || !estudo.files){
+      for(const u of usinas.values()){
+        const d=u.registro;
+        if(d?.DESVIO)desvios[u.id]=[["",d.DESVIO,d.QDESMAX]];
+      }
+    }else fonte="Saída sem cadastro de ligações";
+  }
+  const datas=new Set([inicio]);
+  for(const mudancas of Object.values(desvios))for(const [data] of mudancas)datas.add(data);
+  function vigentes(data){
+    const lista=[];
+    function ligar(tipo,a,b,min,max,nome){
+      const de=usinas.get(Number(a)),para=usinas.get(Number(b));
+      if(de && para)lista.push({tipo,de,para,min,max,nome});
+    }
+    for(const [id,b] of Object.entries(bombas))ligar("bomba",id,b.JUSANTE,b.QMIN,b.QMAX,b.NOME);
+    for(const [id,mudancas] of Object.entries(desvios)){
+      const atual=mudancas.filter(m=>m[0]<=data).at(-1);
+      if(atual?.[1])ligar("desvio",id,atual[1],null,atual[2]);
+    }
+    return lista;
+  }
+  return {fonte,datas:[...datas].sort(),vigentes};
+}
+
 async function lerCascata(estudo){
   const caminhos=await fileText(estudo,"cascatas.txt");
   if(!caminhos.trim())throw Error("O arquivo cascatas.txt não está disponível neste caso.");
   const cadastro=fileInfo(estudo,"uhe_modif.xlsx");
+  const arquivo="ligacoes_hidraulicas.json";
+  const salva=fileInfo(estudo,arquivo)?JSON.parse(await fileText(estudo,arquivo)):null;
+  const registros=new Map();
+  let fonte=cadastro?"uhe_modif.xlsx do caso":"sistema/cadastro_uhe.yaml atual do projeto";
   const resposta=cadastro
     ? await fetch("/api/relatorio/cadastro",cadastro.file?{method:"POST",body:cadastro.file}:{})
-    : await fetch("/api/cadastro-uhe");
-  if(!resposta.ok)throw Error(await resposta.text());
-  const [campos,...linhas]=await resposta.json();
-  const chave=cadastro?"UHE":"COD";
-  if(![chave,"VOLMIN","VOLMAX"].every(k=>campos.includes(k)))throw Error("Cadastro sem código ou limites de volume.");
-  const registros=new Map();
-  for(const linha of linhas){
-    const registro=Object.fromEntries(campos.map((k,i)=>[k,linha[i]]));
-    registros.set(Number(registro[chave]),registro);
+    : estudo.files?null:await fetch("/api/cadastro-uhe");
+  if(resposta?.ok){
+    const [campos,...linhas]=await resposta.json();
+    const chave=cadastro?"UHE":"COD";
+    if(![chave,"VOLMIN","VOLMAX"].every(k=>campos.includes(k)))throw Error("Cadastro sem código ou limites de volume.");
+    for(const linha of linhas){
+      const registro=Object.fromEntries(campos.map((k,i)=>[k,linha[i]]));
+      registros.set(Number(registro[chave]),registro);
+    }
+  }else if(cadastro){
+    throw Error(await resposta.text());
+  }else{
+    fonte=salva?.volumes?"Volumes iniciais do estudo":"Cadastro indisponível";
+    for(const [id,[VOLMIN,VOLMAX]] of Object.entries(salva?.volumes||{})){
+      registros.set(Number(id),{VOLMIN,VOLMAX});
+    }
   }
   const usinas=new Map();
   for(const linha of caminhos.split(/\r?\n/)){
@@ -26,7 +79,7 @@ async function lerCascata(estudo){
       const id=Number(par[2]);
       if(!usinas.has(id)){
         const registro=registros.get(id);
-        const min=registro?.VOLMIN,max=registro?.VOLMAX;
+        const [min,max]=salva?.volumes?.[id]||[registro?.VOLMIN,registro?.VOLMAX];
         const tipo=!Number.isFinite(min)||!Number.isFinite(max)||max<min?"indefinida":max>min?"reservatorio":"fio";
         usinas.set(id,{id,nome:par[1].trim(),tipo,min,max,registro,montantes:[],jusante:null});
       }
@@ -50,7 +103,8 @@ async function lerCascata(estudo){
     posicionar(fim,0);
   }
   if(!usinas.size || [...usinas.values()].some(u=>!u.fim))throw Error("Cascata vazia ou com ciclo em cascatas.txt.");
-  return {usinas,finais,fonte:cadastro?"uhe_modif.xlsx do caso":"sistema/cadastro_uhe.yaml atual do projeto"};
+  const rede=await lerLigacoes(estudo,usinas,cadastro,salva);
+  return {usinas,finais,rede,fonte:cadastro?"uhe_modif.xlsx do caso":"sistema/cadastro_uhe.yaml atual do projeto"};
 }
 
 async function mostrarCascata(estudo,host,token){
@@ -58,10 +112,10 @@ async function mostrarCascata(estudo,host,token){
     const leitura=lerCascata(estudo);estudo.cache.set("cascata",leitura);
     leitura.catch(()=>estudo.cache.delete("cascata"));
   }
-  const {usinas,finais,fonte}=await estudo.cache.get("cascata");
+  const {usinas,finais,rede,fonte}=await estudo.cache.get("cascata");
   if(token!==generation)return;
   const todas=[...usinas.values()], rotulo=u=>u.nome+" ("+u.id+")";
-  const box=section("Cascata hidráulica"), filtros=node("div",null,"filters");
+  const box=section("Cascata hidráulica"), filtros=node("div",null,"filters cascadeFilters");
   const seletor=node("select"), busca=node("select"), legenda=node("div",null,"cascadeLegend");
   const viewport=node("div",null,"cascadeViewport"),info=node("p"),descricao=node("small");
   const layout=node("div",null,"cascadeLayout"), ficha=node("section",null,"cascadeFicha");
@@ -85,6 +139,56 @@ async function mostrarCascata(estudo,host,token){
   for(const [nome,controle] of [["Usina final da cascata",seletor],["Localizar usina",busca]]){
     const label=node("label",nome);label.append(controle);filtros.append(label);
   }
+  const ligacoes=node("div",null,"cascadeLinks"),vigencia=node("select"),atalho=node("select");
+  ficha.insertBefore(ligacoes,campos);
+  for(const data of rede.datas){
+    const [dia,hora]=data.split("T");
+    vigencia.add(new Option(dia.split("-").reverse().join("/")+" "+hora,data));
+  }
+  let links=[],visiveis=new Set(Object.keys(canais));
+  const resumo=l=>{
+    const faixa=Number.isFinite(l.max)?(Number.isFinite(l.min)?number(l.min)+" a ":"até ")+number(l.max)+" m³/s":"";
+    return [canais[l.tipo].nome,l.nome,faixa].filter(Boolean).join(" · ");
+  };
+  function ir(u){
+    if(seletor.value!==String(u.fim.id)){seletor.value=String(u.fim.id);desenhar();}
+    destacar(u,true);
+  }
+  function atualizar(){
+    links=rede.vigentes(vigencia.value);
+    atalho.replaceChildren(new Option("Localizar ligação ("+links.length+")",""));
+    links.forEach((l,i)=>atalho.add(new Option(canais[l.tipo].nome+" · "+rotulo(l.de)+" → "+rotulo(l.para),i)));
+    atalho.disabled=!links.length;
+  }
+  atualizar();
+  atalho.onchange=()=>{
+    if(atalho.value==="")return;
+    const l=links[Number(atalho.value)];
+    if(!visiveis.has(l.tipo))legenda.querySelector("[data-tipo='"+l.tipo+"']").click();
+    ir(l.de);atalho.value="";
+  };
+  vigencia.onchange=()=>{
+    const u=usinas.get(Number(busca.value));
+    atualizar();desenhar();destacar(u,true);
+  };
+  legenda.append(node("span","→  Jusante natural"));
+  for(const [tipo,c] of Object.entries(canais)){
+    const botao=node("button",c.nome);
+    botao.type="button";botao.dataset.tipo=tipo;botao.style.color=c.cor;
+    botao.setAttribute("aria-pressed","true");
+    botao.onclick=()=>{
+      if(visiveis.has(tipo))visiveis.delete(tipo);else visiveis.add(tipo);
+      botao.setAttribute("aria-pressed",String(visiveis.has(tipo)));
+      const u=usinas.get(Number(busca.value));
+      desenhar();destacar(u,true);
+    };
+    legenda.append(botao);
+  }
+  const extras=[["Transferências",atalho]];
+  if(rede.datas.length>1)extras.push(["Desvios vigentes a partir de",vigencia]);
+  for(const [nome,controle] of extras){
+    const label=node("label",nome);label.append(controle);filtros.append(label);
+  }
   const svgEl=(tag,attrs={})=>{
     const el=document.createElementNS("http://www.w3.org/2000/svg",tag);
     for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);return el;
@@ -104,14 +208,51 @@ async function mostrarCascata(estudo,host,token){
     info.textContent=rotulo(u)+" · "+tipos[u.tipo]+(u.tipo==="indefinida"?"":" · Volume útil: "+number(u.max-u.min)+" hm³")
       +" · Jusante: "+(u.jusante?rotulo(u.jusante):"fim da cascata");
     titulo.textContent="Cadastro · "+rotulo(u);
+    ligacoes.replaceChildren();
+    for(const l of links){
+      if(l.de!==u && l.para!==u)continue;
+      const saida=l.de===u, outra=saida?l.para:l.de;
+      const btn=node("button");
+      btn.type="button";btn.style.setProperty("--canal",canais[l.tipo].cor);
+      btn.append(node("strong",resumo(l)),node("span",(saida?"Envia para ":"Recebe de ")+rotulo(outra)));
+      btn.title="Ir para "+rotulo(outra);btn.onclick=()=>ir(outra);ligacoes.append(btn);
+    }
+    for(const linha of viewport.querySelectorAll("[data-ligacao]")){
+      linha.classList.toggle("ativa",linha.dataset.ligacao.split(",").includes(String(u.id)));
+    }
     const dados=Object.entries(u.registro||{}).map(([k,v])=>[k,typeof v==="string"?v.trim()||"—":v]);
     campos.replaceChildren(dados.length?table(["Campo","Valor cadastrado"],dados):node("p","UHE ausente no cadastro disponível."));
   }
   function desenhar(){
     const fim=usinas.get(Number(seletor.value)), grupo=todas.filter(u=>u.fim===fim);
     const prof=Math.max(...grupo.map(u=>u.distancia)), faixas=Math.max(...grupo.map(u=>u.faixa));
-    const dx=195,dy=74,x=u=>22+u.faixa*dx,y=u=>26+(prof-u.distancia)*dy;
-    const svg=svgEl("svg",{width:(faixas+1)*dx,height:55+prof*dy,role:"group","aria-label":"Cascata até "+fim.nome});
+    const locais=links.filter(l=>visiveis.has(l.tipo) && (l.de.fim===fim || l.para.fim===fim));
+    const externos=new Map(),extras=new Map();
+    for(const l of locais){
+      if(l.de.fim===l.para.fim)continue;
+      const u=l.de.fim===fim?l.de:l.para, outra=u===l.de?l.para:l.de;
+      if(!extras.has(u))extras.set(u,new Set());
+      const destinos=extras.get(u);
+      const novo=!destinos.has(outra);
+      destinos.add(outra);
+      externos.set(l,{ordem:[...destinos].indexOf(outra),novo});
+    }
+    const dx=242,x=u=>72+u.faixa*dx, alturas=[];
+    let altura=48;
+    for(let i=prof;i>=0;i--){
+      alturas[i]=altura;
+      const n=Math.max(0,...grupo.filter(u=>u.distancia===i).map(u=>extras.get(u)?.size||0));
+      altura+=82+n*32;
+    }
+    const y=u=>alturas[u.distancia];
+    // Separa as pontas inclusive em canais paralelos e fluxos em sentidos opostos.
+    function porta(u,l){
+      const sentido=k=>k.de===u?k.para:k.de;
+      const altura=k=>externos.has(k)?y(u)+33+32*externos.get(k).ordem:y(sentido(k));
+      const incidentes=locais.filter(k=>k.de===u||k.para===u).sort((a,b)=>altura(a)-altura(b));
+      return y(u)+(incidentes.indexOf(l)-(incidentes.length-1)/2)*Math.min(11,30/Math.max(1,incidentes.length-1));
+    }
+    const svg=svgEl("svg",{width:(faixas+1)*dx+24,height:altura-38,role:"group","aria-label":"Cascata até "+fim.nome});
     const defs=svgEl("defs"),marker=svgEl("marker",{id:"setaJusante",viewBox:"0 0 8 8",refX:7,refY:4,markerWidth:6,markerHeight:6,orient:"auto"});
     marker.append(svgEl("path",{d:"M0 0 L8 4 L0 8 Z",fill:"#65839d"}));defs.append(marker);svg.append(defs);
     for(const u of grupo){
@@ -119,6 +260,42 @@ async function mostrarCascata(estudo,host,token){
       const a=y(u)+14,b=y(j)-14,centro=(a+b)/2;
       svg.append(svgEl("path",{d:"M "+x(u)+" "+a+" C "+x(u)+" "+centro+" "+x(j)+" "+centro+" "+x(j)+" "+b,
         fill:"none",stroke:"#65839d","stroke-width":1.5,"marker-end":"url(#setaJusante)"}));
+    }
+    for(const [tipo,c] of Object.entries(canais)){
+      const seta=svgEl("marker",{id:"seta-"+tipo,viewBox:"0 0 8 8",refX:7,refY:4,markerWidth:5,markerHeight:5,orient:"auto"});
+      seta.append(svgEl("path",{d:"M0 0 L8 4 L0 8 Z",fill:c.cor}));defs.append(seta);
+    }
+    for(const l of locais){
+      const {de,para,tipo}=l,c=canais[tipo],recuo=tipo==="bomba"?32:56;
+      const texto=resumo(l)+" · "+rotulo(de)+" → "+rotulo(para);
+      let d;
+      if(externos.has(l)){
+        // A outra ponta pertence a uma árvore natural diferente.
+        const sai=de.fim===fim,u=sai?de:para,outra=sai?para:de;
+        const {ordem,novo}=externos.get(l);
+        const a=x(u),h=y(u)+33+32*ordem;
+        const par=locais.some(k=>k.de===para && k.para===de);
+        const lateral=h+(par?(sai?6:-6):0);
+        const local=(a-15)+" "+porta(u,l),fora=(a+12)+" "+lateral;
+        d=sai?"M "+local+" H "+(a-recuo)+" V "+lateral+" H "+(a+12)
+             :"M "+fora+" H "+(a-recuo)+" V "+porta(u,l)+" H "+(a-15);
+        if(novo){
+          const g=svgEl("g",{transform:"translate("+(a+26)+" "+h+")",role:"button",tabindex:0,
+            "aria-label":"Abrir cascata de "+rotulo(outra),class:"externa"});
+          const label=svgEl("text",{x:0,y:4});label.textContent=rotulo(outra)+" ↗";
+          g.append(svgEl("rect",{x:-10,y:-12,width:177,height:24,rx:6,fill:"white",stroke:par?"#65839d":c.cor}),label);
+          g.onclick=()=>ir(outra);
+          g.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();ir(outra);}};
+          svg.append(g);
+        }
+      }else{
+        const a=x(de)-recuo,b=x(para)-recuo;
+        const h=Math.max(y(de),y(para))-(tipo==="bomba"?27:40);
+        d="M "+(x(de)-15)+" "+porta(de,l)+" H "+a+" V "+h+" H "+b+" V "+porta(para,l)+" H "+(x(para)-15);
+      }
+      const linha=svgEl("path",{d,fill:"none",stroke:c.cor,"stroke-dasharray":c.traco,
+        "stroke-linejoin":"round","marker-end":"url(#seta-"+tipo+")","data-ligacao":[de.id,para.id]});
+      const dica=svgEl("title");dica.textContent=texto;linha.append(dica);svg.append(linha);
     }
     for(const u of grupo){
       const g=svgEl("g",{transform:"translate("+x(u)+" "+y(u)+")","data-uhe":u.id,class:u.tipo,tabindex:0,role:"button","aria-label":rotulo(u)+" · "+tipos[u.tipo]});
@@ -130,13 +307,9 @@ async function mostrarCascata(estudo,host,token){
     viewport.replaceChildren(svg);viewport.scrollTo(0,0);busca.value="";info.textContent="";
   }
   seletor.onchange=()=>{desenhar();destacar(usinas.get(Number(seletor.value)),true);};
-  busca.onchange=()=>{
-    const u=usinas.get(Number(busca.value));if(!u)return;
-    if(seletor.value!==String(u.fim.id)){seletor.value=String(u.fim.id);desenhar();}
-    destacar(u,true);
-  };
-  descricao.textContent="As setas apontam para jusante. A classificação usa o volume útil de "+fonte+
-    ": zero para fio d’água e positivo para reservatório.";
+  busca.onchange=()=>{const u=usinas.get(Number(busca.value));if(u)ir(u);};
+  descricao.textContent=rede.fonte+". As setas indicam o sentido da água. ↗ abre outra cascata. "
+    +"As formas representam o volume útil cadastrado, antes da classificação por horas de regularização.";
   box.append(filtros,legenda,layout,descricao);host.append(box);
   // Abrir na cascata da primeira UHE do cadastro, inclusive quando ela for isolada.
   const primeira=usinas.get(Math.min(...usinas.keys()));

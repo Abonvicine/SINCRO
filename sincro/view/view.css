@@ -40,3 +40,14 @@ th{background:#edf3fa;color:#33516f}td{border-color:#e3eaf1}.filters select,.fil
 .fphaPlot text{fill:var(--muted);font:11px "Segoe UI",sans-serif}
 .mixFilters{border:0;padding:0;min-width:0}.mixFilters legend{padding:0 0 6px;font-weight:600}.mixFilters label{display:inline-flex;align-items:center;gap:5px;cursor:pointer}.mixFilters input{margin:0;accent-color:#087569}
 .supplyLegend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px}.supplyLegend span{display:inline-flex;align-items:center;gap:5px}.supplyLegend i{width:18px;height:3px}.supplyLegend+p:empty{display:none}
+.cascadeLegend button{display:inline-flex;align-items:center;gap:7px;border:1px solid currentColor;background:white;padding:5px 9px;border-radius:6px;cursor:pointer;font:inherit}
+.cascadeLegend button:before{content:"";width:23px;border-top:2px dashed}
+.cascadeLegend button[data-tipo=desvio]:before{border-top-style:dotted}
+.cascadeLegend button[aria-pressed=false]{opacity:.55;text-decoration:line-through}
+.cascadeViewport [data-ligacao]{stroke-width:2}.cascadeViewport [data-ligacao].ativa{stroke-width:2.8}
+.cascadeViewport .externa text{stroke:none;font-size:11px}
+.cascadeLinks{display:grid;gap:6px}
+.cascadeLinks button{border:1px solid var(--line);border-left:3px solid var(--canal);border-radius:6px;background:white;text-align:left;cursor:pointer;padding:8px 10px;font:12px/1.45 "Segoe UI",sans-serif;color:var(--ink)}
+.cascadeLinks button:hover,.cascadeLegend button:hover{background:#f0f5fa}
+.cascadeLinks strong{display:block;color:var(--canal)}
+.cascadeFilters label,.cascadeFilters select{min-width:0;max-width:100%}

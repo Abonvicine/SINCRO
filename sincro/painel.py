@@ -195,6 +195,14 @@ class Handler(BaseHTTPRequestHandler):
             if not arquivo.is_file():
                 return self.send_error(404)
             self.reply(200, "application/json", arquivo.read_bytes())
+        elif route == "/api/bombas":
+            try:
+                bombas = ler_cadastro(self.server.deck / "sistema/bomb.yaml") or {}
+                self.reply(200, "application/json", json.dumps(bombas, allow_nan=False).encode())
+            except FileNotFoundError:
+                self.send_error(404)
+            except (OSError, ValueError, YAMLError) as exc:
+                self.reply(422, "text/plain", f"Falha ao ler bomb.yaml. {exc}".encode())
         elif route in ("/api/volumes-uhe", "/api/cadastro-uhe"):
             try:
                 cadastro = ler_cadastro(self.server.deck / INPUTS["UHE"])

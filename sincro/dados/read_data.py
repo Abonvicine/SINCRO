@@ -720,6 +720,29 @@ def ler_penalidades(caminho):
     return valores
 
 
+def ligacoes_hidraulicas(cadastro, simuladas, bombas, inicio, fim):
+    """Preserva na saída as transferências e mudanças de canal do próprio estudo."""
+    ativas = set(simuladas)
+    rede = {"inicio": inicio.isoformat(timespec="minutes"), "bombas": {}, "desvios": {}}
+    for origem, bomba in (bombas or {}).items():
+        if origem in ativas and bomba["JUSANTE"] in ativas:
+            rede["bombas"][origem] = {k: bomba.get(k) for k in ("JUSANTE", "NOME", "QMIN", "QMAX", "CONS")}
+    rede["volumes"] = {u: [cadastro[u].get("VOLMIN"), cadastro[u].get("VOLMAX")] for u in simuladas}
+    for origem in simuladas:
+        datas, estados = cadastro.vigencias.get(origem, ([inicio], [cadastro[origem]]))
+        anterior = (0, None)
+        for data, dados in zip(datas, estados):
+            if data > fim:
+                break
+            destino = dados.get("DESVIO")
+            atual = (destino, dados.get("QDESMAX")) if destino in ativas else (0, None)
+            if atual != anterior:
+                rede["desvios"].setdefault(origem, []).append(
+                    [data.isoformat(timespec="minutes"), *atual])
+                anterior = atual
+    return rede
+
+
 def carregar_sistema(pasta, config, saidas=None, *, gravar_saidas=True):
     """Reúne os dados do estudo e identifica as ligações entre usinas simuladas."""
     saidas = pasta / "saidas" if saidas is None else saidas
@@ -798,6 +821,10 @@ def carregar_sistema(pasta, config, saidas=None, *, gravar_saidas=True):
 
     if config.get("MODO_VALIDACAO"):
         periodo = (periodo[0], min(periodo[1], periodo[0] + timedelta(hours=11)))
+    if gravar_saidas:
+        rede = ligacoes_hidraulicas(cadastro, simuladas, sistema["bomb"], *periodo)
+        (saidas / "ligacoes_hidraulicas.json").write_text(
+            json.dumps(rede, ensure_ascii=False), encoding="utf8")
     sistema["unsi"], series_unsi = cadastro_renovaveis(sistema["unsi"], sistema["sub"])
     sistema.update({
         "config": config,
