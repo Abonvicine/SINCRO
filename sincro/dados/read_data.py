@@ -6,6 +6,7 @@ from math import isfinite
 
 import yaml
 import pandas as pd
+from core.regularizacao import volume_em
 import pyomo.environ as pyo
 
 from .contratos import INATIVO, ler_contratos
@@ -353,7 +354,7 @@ def report(m,config, outpath=DECK_PADRAO / "saidas"):
                 "uhe": i,
                 "submercado": next(iter(mercados)) if len(mercados) == 1 else None,
                 "hora": t,
-                "volume": pyo.value(m.v[i,t]),
+                "volume": pyo.value(volume_em(m, i, t)),
                 "qinc": pyo.value(m.afl[i,t]),
                 "quso": pyo.value(m.quso[i, t]),
                 "qevap": pyo.value(m.qevap[i, t]),
@@ -442,8 +443,8 @@ def report(m,config, outpath=DECK_PADRAO / "saidas"):
             va_rows.append({
                 "uhe": i,
                 "hora": t,
-                "volume": pyo.value(m.v[i, t]),
-                "volume_util": pyo.value(m.v[i, t] - hidro(m,"VOLMIN",i,t,m.volmin[i])),
+                "volume": pyo.value(volume_em(m, i, t)),
+                "volume_util": pyo.value(volume_em(m, i, t) - hidro(m,"VOLMIN",i,t,m.volmin[i])),
                 "volume_minimo": pyo.value(hidro(m,"VOLMIN",i,t,m.volmin[i])),
                 "volume_maximo": pyo.value(hidro(m,"VOLMAX",i,t,m.volmax[i])),
                 "dual_balanco": dual,
@@ -461,7 +462,7 @@ def report(m,config, outpath=DECK_PADRAO / "saidas"):
 
     for i in m.uhe:
 
-        volume_final = pyo.value(m.v[i, ultima_hora])
+        volume_final = pyo.value(volume_em(m, i, ultima_hora))
 
         volume_transito = (
             pyo.value(m.v_transito[i])
@@ -476,12 +477,12 @@ def report(m,config, outpath=DECK_PADRAO / "saidas"):
 
         dual_meta = (
             dual_em_reais(m.hydro_target[i])
-            if hasattr(m, "hydro_target") else None
+            if i in getattr(m, "hydro_target", ()) else None
         )
 
         volume_meta = (
             pyo.value(m.hydro_target[i].lower)
-            if hasattr(m, "hydro_target") else None
+            if i in getattr(m, "hydro_target", ()) else None
         )
 
         terminal_rows.append({
@@ -495,7 +496,9 @@ def report(m,config, outpath=DECK_PADRAO / "saidas"):
             "valor_agua_final": valor_agua(i, ultima_hora),
             "valor_agua_transito": valor_agua_transito(i),
             "custo_marginal_meta": dual_meta,
-            "unidade_marginal": "R$/hm³"
+            "unidade_marginal": "R$/hm³",
+            "horas_regularizacao": getattr(m, "horas_regularizacao", {}).get(i),
+            "volume_fixo": i in getattr(m, "volume_fixo", {}),
         })
 
     df_terminal = pd.DataFrame(terminal_rows)

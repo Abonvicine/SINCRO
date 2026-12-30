@@ -7,6 +7,7 @@ from itertools import combinations
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 import numpy as np
+from .regularizacao import volume_em
 import pyomo.environ as pyo
 from .jusante import cota_canal, nivel_reservatorio_jusante, volume_medio
 from sincro.terminal import mensagem
@@ -600,8 +601,8 @@ def criar_fpha(m, sist):
                 m.chaves_fpha[u,t] = chave
 
     def volume(m, u, t):
-        anterior = m.v_util[u] + m.volmin[u] if t == m.T.first() else m.v[u, m.T.prev(t)]
-        return (anterior + m.v[u, t]) / 2
+        anterior = m.v_util[u] + m.volmin[u] if t == m.T.first() else volume_em(m, u, m.T.prev(t))
+        return (anterior + volume_em(m, u, t)) / 2
     m.volume_medio_fpha = pyo.Expression(m.uhe_fpha, m.T, rule=volume)
 
     reduzir = sist["config"].get("HABILITA_REDUCAO_FPHA", False)

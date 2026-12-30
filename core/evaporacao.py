@@ -6,6 +6,7 @@ from math import isfinite
 from numbers import Real
 
 from numpy.polynomial.polynomial import polyder, polyval
+from .regularizacao import volume_em
 import pyomo.environ as pyo
 
 
@@ -152,10 +153,10 @@ def criar_evaporacao(m, sist):
         anterior = (
             inicial
             if t == m.T.first()
-            else m.v[uhe, m.T.prev(t)]
+            else volume_em(m, uhe, m.T.prev(t))
         )
 
-        media = (anterior + m.v[uhe, t]) / 2
+        media = (anterior + volume_em(m, uhe, t)) / 2
 
         if uhe in getattr(m,"vigencias_uhe",{}):
             area, derivada, _ = geometrias[id(m.cadastro_uhe.em(uhe,t))]

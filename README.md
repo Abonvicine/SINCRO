@@ -190,6 +190,7 @@ O exemplo abaixo apresenta um **trecho** da configuração do deck padrão desta
   "TOL_RELAXACAO": 1e-6,
   "HABILITA_FOLGAS_ULTIMO_PL": false,
   "PROD_HIDR": "FPHA",
+  "LIMITE_HORAS_REGULARIZACAO": 0.0,
   "HABILITA_REDUCAO_FPHA": true,
   "TOL_REDUCAO_FPHA_PCT": 0.1
 }
@@ -202,10 +203,19 @@ O exemplo abaixo apresenta um **trecho** da configuração do deck padrão desta
 | `GAP_CONVERGENCIA` | Tolerância de convergência do solver. |
 | `TOL_VIABILIDADE_PRIMAL` / `TOL_VIABILIDADE_DUAL` | Tolerâncias de viabilidade primal e dual. |
 | `TOL_RELAXACAO` | Tolerância utilizada na identificação de violações e no checkout. |
+| `LIMITE_HORAS_REGULARIZACAO` | Limite inclusivo em horas para fixar o volume. O padrão é 0,0. |
 | `HABILITA_REDUCAO_FPHA` | Habilita o procedimento de redução de hiperplanos. |
 | `TOL_REDUCAO_FPHA_PCT` | Tolerância percentual da redução aproximada. Zero mantém apenas a redução exata. |
 
 O crossover permite recuperar uma solução básica, mas pode exigir trabalho adicional do solver. Os métodos e as tolerâncias devem ser avaliados conforme o caso; a configuração do deck modelo não representa uma garantia de melhor desempenho para todos os estudos.
+
+### Horas de regularização e usinas a fio d’água
+
+O SINCRO calcula as horas de regularização por `(VOLMAX - VOLMIN) / (0.0036 × Σ MAQᵢ QEFᵢ)`, com volumes em hm³ e vazões nominais por máquina em m³/s. Usa o maior resultado entre as vigências do cadastro. UHEs com volume útil positivo e sem engolimento nominal conservam o armazenamento variável.
+
+O padrão elimina apenas estados de volume útil nulo. Para incluir usinas com até seis horas, use `"LIMITE_HORAS_REGULARIZACAO": 6.0` em `config.json`. O valor deve ser finito e não negativo. Confira o `VUTIL` de entrada antes de ativar a aproximação. O volume permanece no valor inicial em todas as horas. Turbinamento e vertimento continuam variáveis e o balanço horário mantém os tempos de viagem, transferências, usos e evaporação. A aproximação pode alterar o despacho e o CMO.
+
+O estado é preservado se houver restrição hidráulica ativa sobre `VARM`, volume de espera ou se o volume inicial não atender aos limites de alguma vigência ou à meta final habilitada. O volume fixo entra como constante nos cálculos da FPHA e da FCF. O relatório `valor_agua.xlsx`, aba `Terminal`, mostra `horas_regularizacao` e `volume_fixo`. A contagem exibida na execução é anterior ao presolve do solver.
 
 ### Editor e validação estática
 

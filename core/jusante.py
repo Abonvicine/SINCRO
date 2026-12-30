@@ -1,5 +1,6 @@
 from sincro.dados.alteracoes import hidro
 from datetime import timedelta
+from .regularizacao import volume_em
 import pyomo.environ as pyo
 
 """Canal de fuga por trechos e famílias"""
@@ -49,8 +50,8 @@ def nivel_montante(m, u, volume, t=None):
 
 def volume_medio(m, u, t):
     anterior = (m.volmin[u] + m.v_util[u] if t == m.T.first()
-                else m.v[u, t - timedelta(hours=1)].value)
-    return (anterior + m.v[u, t].value) / 2
+                else pyo.value(volume_em(m, u, t - timedelta(hours=1))))
+    return (anterior + pyo.value(volume_em(m, u, t))) / 2
 
 def nivel_reservatorio_jusante(m, u, t):
     destino = hidro(m,"JUSANTE",u,t,m.destino_jus[u])

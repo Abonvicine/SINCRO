@@ -2,6 +2,7 @@ from sincro.dados.alteracoes import hidro, rede
 from math import isfinite
 from datetime import timedelta
 
+from .regularizacao import volume_em
 import pyomo.environ as pyo
 
 """Cortes de custo futuro, custos imediatos e penalidades do despacho."""
@@ -26,7 +27,7 @@ def create_future_cost_constraint(model, sist):
         if considerar_transito and coef <= 0:
             return model.v_fcf[uhe] - minimos[uhe]
 
-        return model.v[uhe, ultima_hora] - minimos[uhe]
+        return volume_em(model, uhe, ultima_hora) - minimos[uhe]
 
    
     
@@ -84,7 +85,7 @@ def create_future_cost_constraint(model, sist):
                 return m.v_fcf[uhe] == m.v_transito[uhe]
 
             return m.v_fcf[uhe] <= (
-                m.v[uhe, ultima_hora]
+                volume_em(m, uhe, ultima_hora)
                 + m.v_transito[uhe]
             )
 

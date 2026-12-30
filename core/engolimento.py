@@ -2,6 +2,7 @@
 
 from math import isfinite
 
+from .regularizacao import volume_em
 import pyomo.environ as pyo
 from sincro.dados.alteracoes import hidro, estados
 from .diagnostico import arredondar_linha
@@ -92,7 +93,7 @@ def recalcular_limites(m):
         anterior = m.volmin[u] + m.v_util[u]
         grupos = [i for i in m.len_vec if (u, i) in m.grupos_eng]
         for t in m.T:
-            final = pyo.value(m.v[u, t])
+            final = pyo.value(volume_em(m, u, t))
             altura = altura_eng(m, u, (anterior + final) / 2, t)
             anterior = final
             desvio = 0.0
@@ -114,7 +115,7 @@ def atualizar_limites_locais(m, novos):
     for u in m.uhe_fpha:
         anterior = m.volmin[u] + m.v_util[u]
         for t in m.T:
-            final = m.v[u, t].value
+            final = pyo.value(volume_em(m, u, t))
             volume = (anterior + final) / 2
             anterior = final
             if (u, t) not in pendentes:

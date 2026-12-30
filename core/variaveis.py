@@ -5,6 +5,7 @@ from datetime import datetime
 
 import pyomo.environ as pyo
 
+from .regularizacao import criar_volumes
 from .fpha import criar_fpha, preparar_laterais
 from .jusante import nivel_montante, preparar_jusante
 
@@ -45,7 +46,7 @@ def criar_renovaveis(model, habilita_unsi):
 
 def create_var(model, sist):
     dominio = pyo.NonNegativeReals
-    model.v = pyo.Var(model.uhe, model.T, domain=dominio)
+    criar_volumes(model, sist)
     # A construção das secantes laterais da FPHA usa os tetos finitos de q_maq e s.
     model.q_maq = pyo.Var(model.uhe, model.len_vec, model.T, domain=dominio,
                           bounds=(0, 99999), dense=False, initialize=0)

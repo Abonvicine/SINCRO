@@ -397,6 +397,11 @@ def _resolver(sistema, saidas, highs, inviabilidades, *, apenas_checkout=False):
     mensagem("ETAPA", "Montando o problema de despacho.")
     
     m = model.build(sistema)
+    fixas = len(getattr(m, "volume_fixo", {}))
+    if fixas:
+        resumo = f"Volume fixo em {fixas} UHEs. Variáveis de volume eliminadas: {fixas * len(m.T)}."
+        mensagem("ETAPA", resumo)
+        print(resumo, file=highs)
     originais = declaracoes(m)
     m.dual = Suffix(direction=Suffix.IMPORT)
    

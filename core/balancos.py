@@ -20,16 +20,16 @@ def create_physical_constraints(model):
         return desvios + bombas
 
     def balanco_hidrico(m, uhe, t):
-        if t == m.T.first():
-            anterior = m.v_util[uhe] + m.volmin[uhe]
-        else:
-            anterior = m.v[uhe, t - timedelta(hours=1)]
         # Em uma hora, 1 m³/s corresponde a 0,0036 hm³.
         delta = 0.0036 * (
             m.afl[uhe, t] - m.qd[uhe, t] - m.dv[uhe, t] - m.b[uhe, t]
             + m.qmont[uhe, t] + m.qadic[uhe, t]
             + m.quso[uhe, t] - m.qevap[uhe, t]
         )
+        if uhe in getattr(m, "volume_fixo", {}):
+            # Manter o sinal e a escala em hm³ dos duais e das folgas.
+            return -delta == 0
+        anterior = m.v_util[uhe] + m.volmin[uhe] if t == m.T.first() else m.v[uhe, m.T.prev(t)]
         return m.v[uhe, t] == anterior + delta
 
     model.qmont = pyo.Expression(model.uhe, model.T, rule=vazao_montante)
@@ -106,14 +106,15 @@ def create_operative_constraints(model, sist):
         limite = m.qmax_maq[uhe, i, t] if dinamico else hidro(m,f"QEF{i}",uhe,t,m.qef[uhe,i])
         return m.q_maq[uhe, i, t] <= limite
 
-    model.vol_limits = pyo.Constraint(model.uhe, model.T, rule=volume)
+    estados = getattr(model, "uhe_estado", model.uhe)
+    model.vol_limits = pyo.Constraint(estados, model.T, rule=volume)
     tetos = sist.get("volume_espera", {})
     if tetos:
         indices = [(u, t) for u, t in tetos if t in model.T]
         model.volume_espera = pyo.Constraint(indices, rule=lambda m, u, t: m.v[u, t] <= tetos[u, t])
         model.volume_espera.origem = "hidr_res"
     if sist["config"]["HABILITA_META_VARM"]:
-        model.hydro_target = pyo.Constraint(model.uhe, rule=meta_final)
+        model.hydro_target = pyo.Constraint(estados, rule=meta_final)
     model.q_limits = pyo.Constraint(model.uhe, model.len_vec, model.T, rule=turbinamento)
     model.minimo_termico = pyo.Constraint(model.ute, model.T, rule=lambda m, u, t:
         m.gt[u, t] >= m.inflex_term[u, t] if m.inflex_term[u, t] > 0 else pyo.Constraint.Skip)

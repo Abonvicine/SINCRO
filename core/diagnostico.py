@@ -376,13 +376,16 @@ def faltas_em_cabeceiras(m):
         if m.uhe_mont[u] or m.uhe_desv[u] or m.uhe_bomb[u]:
             continue
        
-        reserva = float(m.v_util[u])
+        fixo = u in getattr(m, "volume_fixo", {})
+        reserva = 0.0 if fixo else float(m.v_util[u])
         menor_reserva = reserva
         primeira = None
        
         for t in m.T:
             
             evap = evaporacao.get((u, t.year, t.month), 0.0)
+            if fixo:
+                reserva = 0.0  # Uma sobra na hora anterior não cobre o déficit atual.
             reserva += 0.0036 * (m.afl[u, t] + m.quso[u, t] - evap)
             menor_reserva = min(menor_reserva, reserva)
             
