@@ -73,7 +73,7 @@ def validar_referencias(sistema):
                 "PARAM":set(sistema.get("param_eletricos",{})),
                 "GERH_GRUPO":{(c,g) for c in uhes for g in range(1,6)},
                 "INT":{tuple(map(int,lig.split(">"))) for grupo in sistema["interc"].values() for lig in grupo},
-                "QBOM":set(sistema["bomb"])}
+                "QBOM":uhes}
     for nome in ("VARM","QTUR","QVER","QDES","QDEF","GHID"):
         dominios[nome]=uhes
     for grupo in ("elec_res","hidr_res","lpp"):
@@ -169,15 +169,6 @@ def renovaveis(ds, caso, horas):
         linhas.extend(decomp.intervalos(c,horas,[(float(v),) for v in medias],True))
     salvar(caso,"unsi",dados)
     decomp.planilha(caso/"entradas/renovaveis.xlsx","Series",decomp.SERIES,linhas)
-
-
-def estado_hidraulico(ds, caso):
-    uhes = cadastro(caso,"cadastro_uhe")
-    uh = ds.dad.uh(df=True)
-    if set(uh.codigo_usina) != set(uhes):
-        raise ValueError("UH do DESSEM e cadastro convertido têm conjuntos de UHE distintos. Confira as usinas antes de combinar estados e restrições.")
-    linhas = [(int(r.codigo_usina),r.nome_usina,float(r.volume_inicial),0,bool(r.evaporacao == 1)) for r in uh.itertuples()]
-    decomp.planilha(caso/"entradas/hidro_init.xlsx","UHE",["COD","NOME","VUTIL","VMETA","HABILITA_EVAPORACAO"],linhas)
 
 
 def historico(ds,caso,horas):

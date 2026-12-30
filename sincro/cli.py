@@ -42,6 +42,12 @@ def main(argv=None):
     decomp.add_argument("--discretizacao", type=Path, required=True, metavar="discretizacao.xlsx")
     decomp.add_argument("-o", "--saida", type=Path, required=True, help="Pasta de destino nova")
 
+    for conversor in (decomp, dessem, hibrido):
+        conversor.add_argument("--limite-horas-regularizacao", type=float, metavar="HORAS",
+                               help="Limite em horas para baixa regularização (0 desativa o critério por horas)")
+        conversor.add_argument("--estrategia-folgas", type=str.upper, choices=("ADAPTATIVA", "COMPLETA"),
+                               help="Estratégia de folgas do caso gerado")
+
     view = comandos.add_parser("view", prog="sincro -view", help="Abre o painel de resultados")
     view.add_argument("saidas", type=Path, help="Pasta de resultados do estudo")
     view.add_argument("--porta", type=int, default=0)
@@ -69,19 +75,22 @@ def main(argv=None):
             mensagem("OK", f"Deck modelo criado em {destino}")
             return 0
         if args.comando == "converter":
+            if args.tipo != "cortes":
+                opcoes = dict(limite_horas_regularizacao=args.limite_horas_regularizacao,
+                              estrategia_folgas=args.estrategia_folgas)
             if args.tipo == "dessem":
                 from sincro.conversores.dessem import converter as converter_dessem
-                destino = converter_dessem(args.deck,args.saida,args.discretizacao,args.mapa_barras)
+                destino = converter_dessem(args.deck,args.saida,args.discretizacao,args.mapa_barras, **opcoes)
                 mensagem("OK", f"Caso SINCRO criado em {destino}")
                 return 0
             if args.tipo == "hibrido":
                 from sincro.conversores.hibrido import converter as converter_hibrido
-                destino = converter_hibrido(args.projeto)
+                destino = converter_hibrido(args.projeto, **opcoes)
                 mensagem("OK", f"Caso SINCRO criado em {destino}")
                 return 0
             if args.tipo == "decomp":
                 from sincro.conversores.decomp import converter as converter_decomp
-                destino = converter_decomp(args.deck, args.discretizacao, args.saida)
+                destino = converter_decomp(args.deck, args.discretizacao, args.saida, **opcoes)
                 mensagem("OK", f"Caso SINCRO criado em {destino}")
                 return 0
             return executar(args, cortes)

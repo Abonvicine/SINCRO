@@ -301,6 +301,18 @@ Informe em `VALOR` o percentual máximo de volume útil que pode ficar armazenad
 
 Os conversores geram casos no formato SINCRO. A conversão não implica equivalência matemática ou operacional com os modelos de origem: discretização, representação hidráulica, rede elétrica e acoplamento podem diferir.
 
+### Regularização e folgas na conversão
+
+Os conversores DECOMP, DESSEM e híbrido herdam os padrões de `deck/config.json` (24 horas e `ADAPTATIVA` nesta versão). Para alterar apenas o caso gerado, acrescente as opções ao comando de conversão.
+
+```powershell
+sincro -converter dessem "DS" -o "caso" --limite-horas-regularizacao 12 --estrategia-folgas COMPLETA
+```
+
+O limite deve ser finito e não negativo. Com zero, apenas UHEs sem volume útil podem ter armazenamento fixo. A classificação ocorre na montagem do modelo, considerando todas as vigências, restrições de volume e metas. As estratégias disponíveis são `ADAPTATIVA` e `COMPLETA`.
+
+O volume inicial informado no UH prevalece, inclusive 0%. Para UH em branco com volume útil positivo, o conversor usa o volume de referência do HIDR em hm³ e calcula `VUTIL` em percentual com os limites vigentes no início do estudo. O conversor avisa quando usa essa referência e interrompe a conversão se ela estiver fora dos limites. Sem volume útil, o campo vazio gera 0%. No híbrido, o UH, o cadastro e as alterações seguem as fontes selecionadas no mapa.
+
 ### Cortes da FCF
 
 ```powershell

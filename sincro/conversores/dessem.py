@@ -22,7 +22,7 @@ def grade_tm(ds, arquivo):
                     [(i,t,1,p) for i,(t,p) in enumerate(patamares.items(),1)])
 
 
-def converter(deck, saida, discretizacao=None, mapa_barras=None):
+def converter(deck, saida, discretizacao=None, mapa_barras=None, **opcoes):
     ds = hibrido.Dessem(Path(deck).resolve())
     destino = Path(saida).resolve()
     if destino.exists():
@@ -37,4 +37,4 @@ def converter(deck, saida, discretizacao=None, mapa_barras=None):
         if discretizacao is None:
             discretizacao = Path(tmp)/"discretizacao.xlsx"
             grade_tm(ds,discretizacao)
-        return hibrido.converter_fontes(mapa,None,ds.pasta,discretizacao,destino,ds.pasta.name)
+        return hibrido.converter_fontes(mapa,None,ds.pasta,discretizacao,destino,ds.pasta.name, **opcoes)

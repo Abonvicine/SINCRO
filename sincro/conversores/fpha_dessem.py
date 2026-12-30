@@ -55,9 +55,11 @@ def converter(ds, caso, config):
     periodo = [datetime.strptime(config[k], "%d/%m/%Y %H:%M") for k in ("PER_INI","PER_FIM")]
     cadastro = Cadastro(cadastro, caso/"entradas/alterar_hidro.xlsx", *periodo)
     grade, influencias = {}, {}
-    for u, dados in cadastro.items():
-        if any(cad[f"MAQ{i}"] > 0 for cad in estados(cadastro,u) for i in range(1,6)):
-            grade[u] = {"nv":5 if dados["VOLMAX"]>dados["VOLMIN"] else 1,"nq":5}
+    for u in cadastro:
+        vigentes = estados(cadastro, u)
+        if any(cad[f"MAQ{i}"] > 0 for cad in vigentes for i in range(1, 6)):
+            tem_volume = any(cad["VOLMAX"] > cad["VOLMIN"] for cad in vigentes)
+            grade[u] = {"nv": 5 if tem_volume else 1, "nq": 5}
     fp = ds.dad.fp(df=True)
     if fp is not None:
         for r in fp.to_dict("records"):

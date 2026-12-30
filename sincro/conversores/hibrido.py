@@ -255,7 +255,7 @@ def iniciar_por_dessem(caso, ds, grade, inicio, fim, arquivo_hidr, registro, lin
     for nome in ("restricoes_eletricas","restricoes_hidraulicas","param_eletricos","cortes_decomp"):
         dados.cad[nome] = {}
     dados.salvar()
-    fontes_dessem.estado_hidraulico(ds,caso)
+    decomp.salvar_estado_hidraulico(dados.entradas, uh, estados[1])
     decomp.planilha(dados.entradas/"discretizacao.xlsx","DISCRETIZACAO",["ESTAGIO","PER","DUR","PATAMAR"],
                     [(i,t,1,p) for i,(t,_,p) in enumerate(horas,1)])
     decomp.planilha(dados.entradas/"usos_consultivos.xlsx","USOS",["COD","DATA_I","DATA_F","VAZAO","ORIGEM"],[])
@@ -268,14 +268,15 @@ def iniciar_por_dessem(caso, ds, grade, inicio, fim, arquivo_hidr, registro, lin
     (caso/"config.json").write_text(json.dumps(config),encoding="utf8")
 
 
-def converter(projeto):
+def converter(projeto, **opcoes):
     raiz = Path(projeto).resolve()
     mapa, dc, pasta_ds, grade = mapa_projeto(raiz)
     destino = raiz/"caso_sincro"
-    return converter_fontes(mapa,dc,pasta_ds,grade,destino,raiz.name)
+    return converter_fontes(mapa,dc,pasta_ds,grade,destino,raiz.name, **opcoes)
 
 
-def converter_fontes(mapa, dc, pasta_ds, grade, destino, nome_estudo):
+def converter_fontes(mapa, dc, pasta_ds, grade, destino, nome_estudo, *,
+                     limite_horas_regularizacao=None, estrategia_folgas=None):
     if destino.exists():
         raise FileExistsError(f"Destino já existe: {destino}")
     etapas = mapa["etapas"]
@@ -304,18 +305,17 @@ def converter_fontes(mapa, dc, pasta_ds, grade, destino, nome_estudo):
         if ETAPAS - selecionadas <= {"cadastro_hidraulico","cortes_fcf"}:
             hidr = args["arquivo_hidr"] if "arquivo_hidr" in args else dc/"hidr.dat"
             iniciar_por_dessem(caso,ds,grade,inicio,fim,hidr,
-                               args.get("registro",832),args["linhas_ac"])
+                               args.get("registro") or decomp.detectar_registro_hidr(hidr),args["linhas_ac"])
         else:
             decomp.converter(dc, grade, caso, agrupar=False, **args)
         sistema = caso/"sistema"
         config = json.loads((caso/"config.json").read_text("utf8"))
+        decomp.configurar_modelo(config, limite_horas_regularizacao, estrategia_folgas)
         tabela = pd.read_excel(caso/"entradas/discretizacao.xlsx")
         horas = [(r.PER, r.ESTAGIO, r.PATAMAR) for r in tabela.itertuples()]
         if temporais and horas[-1][0] + decomp.HORA > fim:
             raise ValueError(f"Discretização ultrapassa o fim do DESSEM ({fim}) para {sorted(temporais)}")
         substituir_series(ds, caso, horas, etapas)
-        if "usinas_e_estado_hidraulico" in selecionadas:
-            fontes_dessem.estado_hidraulico(ds,caso)
         if "viagem_e_defluencias" in selecionadas:
             fontes_dessem.historico(ds,caso,horas)
         if "renovaveis" in selecionadas:

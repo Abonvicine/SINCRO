@@ -8,6 +8,7 @@ import tempfile
 from collections import defaultdict
 from datetime import datetime, timedelta
 from functools import lru_cache
+from math import isfinite
 from pathlib import Path
 
 import pandas as pd
@@ -359,26 +360,22 @@ def detectar_registro_hidr(arquivo):
 
     tamanho = arquivo.stat().st_size
 
-    formatos = {
-        320 * 792: 792,
-        600 * 792: 792,
-        320 * 832: 832,
-        600 * 832: 832,
-    }
-
-    if tamanho not in formatos:
+    formatos = [n for n in (792, 832) if tamanho and tamanho % n == 0]
+    if len(formatos) != 1:
         raise ValueError(
             f"{arquivo}: tamanho HIDR não suportado "
             f"({tamanho} bytes)"
         )
 
-    return formatos[tamanho]
+    return formatos[0]
 
 def cadastro_hidr(arquivo, codigos, registro=832):
-    """HIDR de 832 bytes com coeficientes volume-cota e cota-área em float64."""
+    """Lê registros HIDR de 792 ou 832 bytes."""
     
     import struct
     dados=arquivo.read_bytes()
+    if not len(codigos) or min(codigos) < 1:
+        raise ValueError("Lista de UHE vazia ou com código inválido")
     if len(dados)%registro or max(codigos)*registro>len(dados):
         raise ValueError(f"{arquivo}: esperado HIDR com registros de {registro} bytes")
     cadastro={}
@@ -395,7 +392,8 @@ def cadastro_hidr(arquivo, codigos, registro=832):
         for campo,pos,tipo in (("POSTO",12,"i"),("SUB",24,"i"),("JUSANTE",32,"i"),("DESVIO",36,"i"),
             ("VOLMIN",40,"f"),("VOLMAX",44,"f"),("VOLVERT",48,"f"),("VOLDESV",52,"f"),("CMIN",56,"f"),("CMAX",60,"f"),
             ("CONJ_MAQ",192,"i"),("PROD_ESP",576,"f"),("PERDAS",580,"f"),("CFUGAMED",732,"f"),
-            ("VERT_CFUGA",736,"i"),("QMIN_HIST",748,"i"),("TIPO_TURBINA",756,"i"),("TIPO_PERDAS",772,"i")):
+            ("VERT_CFUGA",736,"i"),("QMIN_HIST",748,"i"),("TIPO_TURBINA",756,"i"),("TIPO_PERDAS",772,"i"),
+            ("VOLREF",827,"f")):
             u[campo]=ler(pos,tipo)[0]
         for campo,pos,fmt,idx in (("PCV",64,"5d",0),("PAC",104,"5d",0),("EVAPM",144,"12i",1),
             ("MAQ",196,"5i",1),("POTEF",216,"5f",1),("HEF",536,"5f",1),("QEF",556,"5i",1)):
@@ -411,7 +409,7 @@ def alteracoes(linhas, cadastro, mes_operativo, semanas):
     """Cadastros independentes por estágio, respeitando a vigência do AC."""
     meses="JAN FEV MAR ABR MAI JUN JUL AGO SET OUT NOV DEZ".split()
     mudancas=defaultdict(list)
-    campos={"VOLMIN":"VOLMIN","VOLMAX":"VOLMAX","VMDESV":"VOLDESV","VSVERT":"VOLVERT",
+    campos={"VOLREF":"VOLREF","VOLMIN":"VOLMIN","VOLMAX":"VOLMAX","VMDESV":"VOLDESV","VSVERT":"VOLVERT",
             "JUSMED":"CFUGAMED","NUMJUS":"JUSANTE","NUMPOS":"POSTO","JUSENA":"JUSENA","NPOSNW":"NPOSNW",
             "VAZMIN":"QMIN_HIST","NUMCON":"CONJ_MAQ","DESVIO":"DESVIO",
             "PROESP":"PROD_ESP","PERHID":"PERDAS","TIPERH":"TIPO_PERDAS",
@@ -501,7 +499,54 @@ def hidraulicas(caso,dad,estados,bombas):
                 caso.restricao(arquivo,cod,expr,v,finais=cab=="hv",por_patamar=cab=="hq")
 
 
-def agua(caso,dad,pasta,linhas,previsoes,mes_operativo,*,arquivo_hidr=None,registro=832,
+def configurar_modelo(config, limite_horas_regularizacao=None, estrategia_folgas=None):
+    """Mantém os padrões do deck quando a opção não foi informada."""
+    if limite_horas_regularizacao is not None:
+        config["LIMITE_HORAS_REGULARIZACAO"] = limite_horas_regularizacao
+    if estrategia_folgas is not None:
+        config["ESTRATEGIA_FOLGAS"] = estrategia_folgas
+    limite = config.get("LIMITE_HORAS_REGULARIZACAO", 0)
+    if type(limite) not in (float, int) or not isfinite(limite) or limite < 0:
+        raise ValueError("LIMITE_HORAS_REGULARIZACAO deve ser finito e não negativo")
+    if config.get("ESTRATEGIA_FOLGAS", "COMPLETA") not in ("ADAPTATIVA", "COMPLETA"):
+        raise ValueError("ESTRATEGIA_FOLGAS deve ser COMPLETA ou ADAPTATIVA")
+
+
+def salvar_estado_hidraulico(entradas, uh, vigentes):
+    """Usa o UH da fonte selecionada e o cadastro após os AC iniciais."""
+    if uh.codigo_usina.duplicated().any() or set(uh.codigo_usina) != set(vigentes):
+        raise ValueError("Registros UH repetidos ou incompatíveis com o cadastro convertido")
+    linhas = []
+    for r in uh.itertuples():
+        c = int(r.codigo_usina)
+        u = vigentes[c]
+        minimo, maximo = u["VOLMIN"], u["VOLMAX"]
+        if not (isfinite(minimo) and isfinite(maximo) and minimo <= maximo):
+            raise ValueError(f"UHE {c}: limites de volume inválidos [{minimo}, {maximo}]")
+        if pd.notna(r.volume_inicial):
+            percentual = float(r.volume_inicial)
+        elif maximo == minimo:
+            percentual = 0.0
+        else:
+            referencia = u["VOLREF"]
+            # O HIDR armazena hm³ em precisão simples e os AC podem ser decimais.
+            tol = 1e-7 * max(abs(minimo), abs(maximo))
+            if not minimo - tol <= referencia <= maximo + tol:
+                raise ValueError(f"UHE {c}: UH sem volume inicial e VOLREF {referencia} "
+                                 f"fora de [{minimo}, {maximo}] hm³")
+            volume = min(maximo, max(minimo, referencia))
+            percentual = 100 * ((volume - minimo) / (maximo - minimo))
+            mensagem("AVISO", f"UHE {c}: UH sem volume inicial, usado VOLREF de {referencia:g} hm³ "
+                  f"({percentual:g}% do volume útil).")
+        if not 0 <= percentual <= 100:
+            raise ValueError(f"UHE {c}: volume inicial inválido ({percentual}%)")
+        evapora = pd.notna(r.evaporacao) and r.evaporacao == 1
+        linhas.append([c, getattr(r, "nome_usina", u["NOME"]), percentual, 0, bool(evapora)])
+    planilha(entradas/"hidro_init.xlsx", "UHE",
+             ["COD", "NOME", "VUTIL", "VMETA", "HABILITA_EVAPORACAO"], linhas)
+
+
+def agua(caso,dad,pasta,linhas,previsoes,mes_operativo,*,arquivo_hidr=None,registro=None,
          uh_selecionadas=None, converter_afluencias=True):
     from struct import unpack_from
     if uh_selecionadas is None:
@@ -511,6 +556,8 @@ def agua(caso,dad,pasta,linhas,previsoes,mes_operativo,*,arquivo_hidr=None,regis
         uh=uh_selecionadas.assign(limite_superior_vertimento=None)
     codigos=list(map(int,uh.codigo_usina))
     arquivo=arquivo_hidr or pasta/"hidr.dat"
+    if registro is None:
+        registro = detectar_registro_hidr(arquivo)
     base=cadastro_hidr(arquivo,codigos,registro)
     binario=arquivo.read_bytes()
     semanas=max(e for e,p in caso.chaves)
@@ -528,14 +575,13 @@ def agua(caso,dad,pasta,linhas,previsoes,mes_operativo,*,arquivo_hidr=None,regis
                 j=unpack_from("<i",binario,(j-1)*registro+32)[0]
             u["JUSANTE"]=j
     caso.alteracoes_hidro(base, estados)
-    hidro_init=[]
+    salvar_estado_hidraulico(caso.entradas, uh, estados[1])
     vazoes=[]
     usos=[]
-    percentuais_rq = {int(r.codigo_ree): r for r in dad.rq(df=True).itertuples()}
+    registros_rq = dad.rq(df=True)
+    percentuais_rq = {} if registros_rq is None else {int(r.codigo_ree): r for r in registros_rq.itertuples()}
     for r in uh.itertuples():
         c=int(r.codigo_usina)
-        u=dict(estados[1][c])
-        percentual=0.0 if pd.isna(r.volume_inicial) else float(r.volume_inicial)
         caso.cad["cadastro_uhe"][c] = base[c]
         if pd.notna(r.limite_superior_vertimento):
             caso.restricao("restricoes_hidraulicas",f"UH_VERT_{c}",f"QVER({c})",
@@ -547,7 +593,6 @@ def agua(caso,dad,pasta,linhas,previsoes,mes_operativo,*,arquivo_hidr=None,regis
             if any(v > 0 for v in minimo.values()):
                 caso.restricao("restricoes_hidraulicas",f"RQ_{c}",f"QDEF({c})",
                                {k:(v,None) for k,v in minimo.items() if v>0}, por_patamar=True)
-        hidro_init.append([c,u["NOME"],percentual,0,bool(r.evaporacao==1)])
         valores=[]
         if not converter_afluencias:
             continue
@@ -559,10 +604,10 @@ def agua(caso,dad,pasta,linhas,previsoes,mes_operativo,*,arquivo_hidr=None,regis
         vazoes.extend(intervalos(c,caso.horas,[(max(0,v),) for v, in valores],False))
         negativos=[(v,"VAZ_INCR") if v<0 else None for v, in valores]
         usos.extend(intervalos(c,caso.horas,negativos,False))
-    planilha(caso.entradas/"hidro_init.xlsx","UHE",["COD","NOME","VUTIL","VMETA","HABILITA_EVAPORACAO"],hidro_init)
     planilha(caso.entradas/"vazoes.xlsx","VAZOES",["COD","DATA_I","DATA_F","VAZ_INCR"],vazoes)
     hist=[]
-    for r in dad.vi(df=True).itertuples():
+    vi = dad.vi(df=True)
+    for r in (() if vi is None else vi.itertuples()):
         c=int(r.codigo_usina)
         dur=int(r.duracao)
         for usinas in estados.values():
@@ -571,7 +616,8 @@ def agua(caso,dad,pasta,linhas,previsoes,mes_operativo,*,arquivo_hidr=None,regis
             hist.append([c,inicio-h*HORA,inicio-h*HORA,getattr(r,f"vazao_{1+(h-1)//168}")])
     planilha(caso.entradas/"defluencias.xlsx","HIST",["COD","DATA_I","DATA_F","VAZ_DFL"],hist)
     simuladas = set(codigos)
-    for r in dad.ti(df=True).itertuples():
+    ti = dad.ti(df=True)
+    for r in (() if ti is None else ti.itertuples()):
 
         c = int(r.codigo_usina)
 
@@ -603,8 +649,9 @@ def agua(caso,dad,pasta,linhas,previsoes,mes_operativo,*,arquivo_hidr=None,regis
     hidraulicas(caso,dad,estados,bombas)
 
 
-def converter(pasta, discretizacao, destino, *, arquivo_hidr=None, registro=832, linhas_ac=None,
-              uh_selecionadas=None, etapas_dessem=frozenset(), agrupar=True):
+def converter(pasta, discretizacao, destino, *, arquivo_hidr=None, registro=None, linhas_ac=None,
+              uh_selecionadas=None, etapas_dessem=frozenset(), agrupar=True,
+              limite_horas_regularizacao=None, estrategia_folgas=None):
     from idecomp.decomp import Dadger, Vazoes, Dadgnl
     pasta, destino=Path(pasta),Path(destino)
     if destino.exists():
@@ -656,6 +703,7 @@ def converter(pasta, discretizacao, destino, *, arquivo_hidr=None, registro=832,
         planilha(caso.entradas/"discretizacao.xlsx","DISCRETIZACAO",["ESTAGIO","PER","DUR","PATAMAR"],
                  [(i,t,1,p) for i,(t,e,p) in enumerate(horas,1)])
         config=json.loads((DECK_PADRAO/"config.json").read_text("utf8"))
+        configurar_modelo(config, limite_horas_regularizacao, estrategia_folgas)
         config.update(NOME_ESTUDO=pasta.name,PER_INI=inicio.strftime("%d/%m/%Y %H:%M"),
                       PER_FIM=horas[-1][0].strftime("%d/%m/%Y %H:%M"),PROD_HIDR="CONSTANTE",
                       HABILITA_MOD_HIDRO=True,HABILITA_SAE=False,HABILITA_FCF=False,LIMITAR_POTENCIA_NOMINAL_UHE=True,
