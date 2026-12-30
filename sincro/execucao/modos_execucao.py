@@ -7,6 +7,7 @@ from pyomo.contrib.appsi.solvers import Highs
 from pyomo.environ import Constraint, SolverFactory, Suffix, value
 
 from core import model
+from core.folgas_adaptativas import FolgasAdaptativas, estrategia_folgas
 from core.engolimento import atualizar_limites_locais, recalcular_limites
 from core.diagnostico import FISICAS, abrir_folgas, aplicar_relaxacoes, verificar_viabilidade, faltas_em_cabeceiras
 from sincro import DECK_PADRAO
@@ -322,6 +323,7 @@ def _verificar_gpu_nvidia(threads, log):
                            "highspy compilado com CUDA (-DCUPDLP_GPU=ON). Consulte highs.log.")
 
 def _parametros_execucao(config):
+    estrategia_folgas(config)
 
     if config.get("SEQUENCIA_EXECUCAO", "SEQUENCIAL") not in ("SEQUENCIAL", "DIRETO"):
         raise ValueError("SEQUENCIA_EXECUCAO deve ser SEQUENCIAL ou DIRETO")
@@ -403,6 +405,7 @@ def _resolver(sistema, saidas, highs, inviabilidades, *, apenas_checkout=False):
         mensagem("ETAPA", resumo)
         print(resumo, file=highs)
     originais = declaracoes(m)
+    adaptativa = FolgasAdaptativas(m, sistema) if estrategia_folgas(config) == "ADAPTATIVA" else None
     m.dual = Suffix(direction=Suffix.IMPORT)
    
     for uhe, hora, falta in faltas_em_cabeceiras(m):
@@ -463,7 +466,10 @@ def _resolver(sistema, saidas, highs, inviabilidades, *, apenas_checkout=False):
             for r in inativas:
                 r.deactivate()
 
-            abrir_folgas(m, sistema, grupos[numero])
+            if adaptativa is None:
+                abrir_folgas(m, sistema, grupos[numero])
+            else:
+                adaptativa.incluir(grupos[numero])
 
         habilita_crossover = crossover[numero - 1]
 
@@ -480,7 +486,23 @@ def _resolver(sistema, saidas, highs, inviabilidades, *, apenas_checkout=False):
         )
         
         m.ultimo_pl = numero == len(etapas)
-        status = _solucionar(solver, m, metodo, highs)
+        while True:
+            recuperar = adaptativa is not None and numero <= etapa_completa
+            if recuperar:
+                nivel = adaptativa.tentativa
+                resumo = f"Nível de folgas {nivel} | {len(m.folgas)} variáveis de folga"
+                mensagem("ETAPA", resumo)
+                print(resumo, file=highs, flush=True)
+            status = _solucionar(solver, m, metodo, highs)
+            if not recuperar:
+                break
+            registrar(inviabilidades, "tentativa_folgas", etapa=etapa, nivel=nivel,
+                      folgas=len(m.folgas), limites_transferidos=len(adaptativa.transferidas),
+                      minimos_incompativeis=adaptativa.conflitos, termino=status)
+            if status != "infeasible" or adaptativa.nivel == 3:
+                break
+            print("Inviabilidade confirmada. Ampliando as folgas.", file=highs, flush=True)
+            adaptativa.avancar()
         
         print(f"Término: {status}", file=highs, flush=True)
         

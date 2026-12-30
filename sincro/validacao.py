@@ -12,6 +12,7 @@ from pyomo.repn import generate_standard_repn
 
 from core.sae import sae_habilitado
 from core.model import build
+from core.folgas_adaptativas import estrategia_folgas
 from core.restricoes import ELETRICAS, HIDRAULICAS, tipos_hidro_habilitados
 from sincro.dados.read_data import carregar_sistema
 from sincro.terminal import mensagem
@@ -191,6 +192,7 @@ def validar(pasta):
     try:
         mensagem("ETAPA", f"Validando o deck em {pasta.resolve()}")
         config = json.loads((pasta / etapa).read_text(encoding="utf-8-sig"))
+        estrategia_folgas(config)
         inicio, fim = (datetime.strptime(config[k], "%d/%m/%Y %H:%M") for k in ("PER_INI", "PER_FIM"))
         if fim < inicio:
             raise ValueError("PER_FIM anterior a PER_INI")

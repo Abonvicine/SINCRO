@@ -188,6 +188,7 @@ O exemplo abaixo apresenta um **trecho** da configuração do deck padrão desta
   "TOL_VIABILIDADE_PRIMAL": 1e-6,
   "TOL_VIABILIDADE_DUAL": 1e-6,
   "TOL_RELAXACAO": 1e-6,
+  "ESTRATEGIA_FOLGAS": "COMPLETA",
   "HABILITA_FOLGAS_ULTIMO_PL": false,
   "PROD_HIDR": "FPHA",
   "LIMITE_HORAS_REGULARIZACAO": 0.0,
@@ -216,6 +217,20 @@ O SINCRO calcula as horas de regularização por `(VOLMAX - VOLMIN) / (0.0036 ×
 O padrão elimina apenas estados de volume útil nulo. Para incluir usinas com até seis horas, use `"LIMITE_HORAS_REGULARIZACAO": 6.0` em `config.json`. O valor deve ser finito e não negativo. Confira o `VUTIL` de entrada antes de ativar a aproximação. O volume permanece no valor inicial em todas as horas. Turbinamento e vertimento continuam variáveis e o balanço horário mantém os tempos de viagem, transferências, usos e evaporação. A aproximação pode alterar o despacho e o CMO.
 
 O estado é preservado se houver restrição hidráulica ativa sobre `VARM`, volume de espera ou se o volume inicial não atender aos limites de alguma vigência ou à meta final habilitada. O volume fixo entra como constante nos cálculos da FPHA e da FCF. O relatório `valor_agua.xlsx`, aba `Terminal`, mostra `horas_regularizacao` e `volume_fixo`. A contagem exibida na execução é anterior ao presolve do solver.
+
+### Folgas adaptativas
+
+Em `config.json`, use `"ESTRATEGIA_FOLGAS": "ADAPTATIVA"` para reduzir as colunas auxiliares. O valor padrão `COMPLETA` mantém a estratégia anterior. A alternativa adaptativa prioriza a viabilidade física e pode mudar os ajustes, o custo e o CMO.
+
+| Nível | Flexibilizações disponíveis |
+| --- | --- |
+| 1 | Restrições operativas, inclusive metas e volume de espera. Os balanços, as capacidades físicas e os mínimos térmicos e de bombeamento permanecem rígidos. |
+| 2 | Acrescenta mínimos térmicos e de bombeamento, falta de água e excesso de energia nos submercados reais. Nós fictícios admitem os dois sentidos no balanço elétrico. |
+| 3 | Recupera a flexibilização das capacidades físicas e dos dois sentidos do balanço hídrico. Os limites originais das variáveis permanecem válidos. |
+
+O modelo transfere limites simples para as variáveis quando isso preserva a formulação. Mantém linhas para as secantes de engolimento e os limites recalculados entre etapas. Se um mínimo já superar a capacidade, a tentativa `2_local` libera apenas os mínimos incompatíveis, preservando as demais regras do nível 1. A validação estática continua apontando inconsistências dos dados originais.
+
+Apenas um retorno `infeasible` na etapa penalizada aciona o próximo nível. No modo sequencial, o nível alcançado é mantido nas etapas seguintes. A lista de crossover continua indexada pelas etapas originais. As novas tentativas reutilizam a opção da etapa. O PL econômico final permanece sem folgas, exceto quando `HABILITA_FOLGAS_ULTIMO_PL` dispensa esse PL. Consulte os eventos `tentativa_folgas` em `inviab.log` para conferir nível, quantidade de folgas, limites transferidos e resultado de cada tentativa.
 
 ### Editor e validação estática
 

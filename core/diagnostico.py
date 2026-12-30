@@ -64,7 +64,28 @@ def _chave_folga_compartilhada(r):
     return None
 
 
-def abrir_folgas( m, sistema, componentes=None, *, referencias=None):
+def _lados_necessarios(repn, inferior, superior):
+    """Prova redundância a partir de bounds rígidos desta tentativa."""
+    lados = inferior is not None, superior is not None
+    if not repn.is_linear() or not pyo.is_constant(repn.constant):
+        return lados
+    minimo = maximo = pyo.value(repn.constant)
+    for var, coef in zip(repn.linear_vars, repn.linear_coefs):
+        if not pyo.is_constant(coef):
+            return lados
+        a = pyo.value(coef)
+        if not a:
+            continue
+        lo, hi = var.bounds
+        if a < 0:
+            lo, hi = hi, lo
+        minimo = -math.inf if lo is None else minimo + a * lo
+        maximo = math.inf if hi is None else maximo + a * hi
+    return (inferior is not None and (not pyo.is_constant(inferior) or minimo < pyo.value(inferior)),
+            superior is not None and (not pyo.is_constant(superior) or maximo > pyo.value(superior)))
+
+
+def abrir_folgas(m, sistema, componentes=None, *, referencias=None, nivel=None):
 
     penalidades = sistema["penalidades"]
 
@@ -110,8 +131,21 @@ def abrir_folgas( m, sistema, componentes=None, *, referencias=None):
             igualdade = r.equality
             peso = custo
 
-            # Determina se a folga inferior é necessária.
+            repn = generate_standard_repn(corpo, compute_values=False, quadratic=False)
             folga_inferior = inferior is not None
+            folga_superior = superior is not None
+            if nivel is not None and not eh_fisica:
+                folga_inferior, folga_superior = _lados_necessarios(repn, inferior, superior)
+                if not folga_inferior and not folga_superior:
+                    continue  # Mantém a linha e seus duais, sem colunas auxiliares.
+
+            # hydro_bal tem corpo V - V_anterior - delta. Falta de água
+            # requer subtrair a folga, assim como excesso de oferta elétrica.
+            if nivel == 2 and igualdade and (
+                nome == "hydro_bal" or
+                (nome == "power_bal" and r.index() in getattr(m, "df", ()))
+            ):
+                folga_inferior = False
 
             if nome == "vol_limits" and folga_inferior:
 
@@ -157,14 +191,12 @@ def abrir_folgas( m, sistema, componentes=None, *, referencias=None):
             else:
 
                 positiva = m.folgas.add() if folga_inferior else 0
-                negativa = m.folgas.add() if superior is not None else 0
+                negativa = m.folgas.add() if folga_superior else 0
 
                 parcelas[eh_fisica].append(
                     peso * (positiva + negativa)
                 )
 
-            repn = generate_standard_repn(corpo, compute_values=False, quadratic=False)
-                            
             if nome in ("q_limits", "limite_ger_eng") and r.index() in getattr(m, "limite_eng_local", ()):
                 
                 # As secantes mudam entre PLs. A mesma expressão nomeada alimenta
@@ -218,7 +250,10 @@ def verificar_viabilidade(m, tolerancia=1e-8):
             violacoes.append((r.name, desvio))
             
     # Verificação das disponibilidades físicas rígidas.
-    for nome in ("ren", "gt", "b", "geracao_fpha"):
+    familias = ("ren", "gt", "b", "geracao_fpha")
+    if getattr(m, "limites_hidraulicos_transferidos", False):
+        familias += ("v", "q_maq")
+    for nome in familias:
 
         componente = getattr(m, nome, None)
 
